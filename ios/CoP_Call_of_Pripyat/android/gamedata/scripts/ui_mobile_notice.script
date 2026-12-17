@@ -1,0 +1,147 @@
+-- Окна мобильной версии (24.10):
+--  «welcome» -- приветствие открытого тестирования при первом входе в меню: текст, ссылка на Telegram-канал
+--   (жёлтая, подчёркнутая, нажимается), флажок «Больше не показывать», кнопки «Telegram» и «OK». Окно больше
+--   не показывается, только если нажать «OK» с флажком (android_welcome_hidden 1); «Telegram» флажок не применяет.
+--  «logs» -- «Отправить логи» (вкладка «Игра»): объяснение и кнопки «Отправить» / «Отмена»; «Отправить» --
+--   android_send_logs (архив журналов -- в Telegram разработчика, LogShare.kt).
+-- Разметка -- ui_mobile_notice.xml (рамка и кнопки -- текстуры окон сообщений самой игры).
+
+local CHANNEL = "https://t.me/mobile_stalker"
+
+class "mobile_notice" (CUIScriptWnd)
+
+function mobile_notice:__init(kind) super()
+	self.kind = kind
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_mobile_notice.xml")
+	xml:InitStatic("notice:background", self)
+	local text = xml:InitStatic("notice:text", self)
+	self.text = text
+	local btn1 = xml:Init3tButton("notice:btn_1", self)
+	local btn2 = xml:Init3tButton("notice:btn_2", self)
+	self:Register(btn1, "btn_1")
+	self:Register(btn2, "btn_2")
+	self:AddCallback("btn_1", ui_events.BUTTON_CLICKED, self.on_btn_1, self)
+	self:AddCallback("btn_2", ui_events.BUTTON_CLICKED, self.on_btn_2, self)
+	if kind == "welcome" then
+		text:TextControl():SetText(game.translate_string("ui_mobile_welcome_text"))
+		self:fit_text(303, 66)
+		local link = xml:Init3tButton("notice:link", self)
+		xml:InitStatic("notice:link_line", self)
+		self:Register(link, "link")
+		self:AddCallback("link", ui_events.BUTTON_CLICKED, self.on_telegram, self)
+		-- Флажок слева, подпись -- отдельной статикой справа (как в окнах игры); у флажка с текстом внутри рисовался
+		-- лишний значок слева, и «рабочим» оказывался правый (бетатестеры, 25.10).
+		self.check = xml:InitCheck("notice:check", self)
+		xml:InitStatic("notice:check_cap", self)
+		self.check:SetCheck(false)
+	elseif kind == "restart" then
+		-- Настройка читается при запуске игры (26.10): одна кнопка «OK» по центру рамки.
+		text:TextControl():SetText(game.translate_string("ui_mobile_restart_text"))
+		self:fit_text(303, 108)
+		btn1:Show(false)
+		btn2:SetWndPos(vector2():set(512 - btn2:GetWidth() / 2, 440))
+	else
+		text:TextControl():SetText(game.translate_string("ui_mobile_logs_text"))
+		self:fit_text(303, 108)
+		btn1:TextControl():SetText(game.translate_string("ui_mobile_btn_send"))
+		btn2:TextControl():SetText(game.translate_string("ui_mobile_btn_cancel"))
+	end
+end
+
+-- Текст всегда должен умещаться в тёмный прямоугольник рамки (тексты на других языках длиннее, а на малых разрешениях
+-- шрифт крупнее): пока высота больше допустимой, берём шрифт мельче, затем -- ещё мельче; готовый блок -- по центру области.
+function mobile_notice:fit_text(top, max_h)
+	local text = self.text
+	text:SetWndSize(vector2():set(text:GetWidth(), max_h))
+	text:AdjustHeightToText()
+	local fonts = { GetFontLetterica16Russian, GetFontSmall }
+	for _, f in ipairs(fonts) do
+		if text:GetHeight() <= max_h then
+			break
+		end
+		text:TextControl():SetFont(f())
+		text:AdjustHeightToText()
+	end
+	local pos = text:GetWndPos()
+	text:SetWndPos(vector2():set(pos.x, top + (max_h - math.min(text:GetHeight(), max_h)) / 2))
+end
+
+function mobile_notice:close()
+	self:GetHolder():start_stop_menu(self, true)
+end
+
+function mobile_notice:on_telegram()
+	get_console():execute("open_url " .. CHANNEL)
+end
+
+-- Левая кнопка: «Telegram» / «Отправить».
+function mobile_notice:on_btn_1()
+	if self.kind == "welcome" then
+		self:on_telegram()
+	else
+		get_console():execute("android_send_logs")
+		self:close()
+	end
+end
+
+-- Правая кнопка: «OK» / «Отмена».
+function mobile_notice:on_btn_2()
+	if self.kind == "welcome" and self.check ~= nil and self.check:GetCheck() then
+		get_console():execute("android_welcome_hidden 1")
+		get_console():execute("cfg_save")
+	end
+	self:close()
+end
+
+function mobile_notice:OnKeyboard(dik, keyboard_action)
+	CUIScriptWnd.OnKeyboard(self, dik, keyboard_action)
+	if keyboard_action == ui_events.WINDOW_KEY_PRESSED and dik == DIK_keys.DIK_ESCAPE then
+		self:close()
+	end
+	return true
+end
+
+-- Показать окно поверх окна owner (главное меню, опции).
+function show(owner, kind)
+	local dlg = mobile_notice(kind)
+	owner:GetHolder():start_stop_menu(dlg, true)
+	return dlg
+end
+
+-- Приветствие -- один раз за запуск, пока его не скрыли насовсем.
+local welcome_done = false
+local welcome_ticks = 0
+local welcome_t0 = nil
+function try_welcome(menu)
+	-- SSAO выключен по умолчанию, а у тех, кто уже играл, остался включённым прежний выбор: один раз выключаем
+	-- принудительно у всех (решение пользователя, 25.10); дальше игрок включает его сам в настройках.
+	if get_console():get_integer("android_ssao_reset") ~= 1 then
+		get_console():execute("r2_ssao st_opt_off")
+		get_console():execute("android_ssao_reset 1")
+		get_console():execute("cfg_save")
+	end
+	if welcome_done then
+		return
+	end
+	-- Меню должно успеть нарисоваться и подгрузить свои текстуры: на Mali (Poco X4 GT, 25.10) окно, открытое в первом
+	-- же кадре, оставалось без рамки и без кнопок (нарисован был только текст).
+	welcome_ticks = welcome_ticks + 1
+	if welcome_ticks < 90 then
+		return
+	end
+	-- И по времени: на быстрых телефонах 90 кадров -- меньше секунды после появления меню, окно создавалось, пока движок ещё
+	-- дозагружал ресурсы, и его рамка, кнопки и флажок не рисовались (ЧН, 25.10).
+	if welcome_t0 == nil then
+		welcome_t0 = time_global()
+	end
+	if time_global() - welcome_t0 < 6000 then
+		return
+	end
+	welcome_done = true
+	if get_console():get_integer("android_welcome_hidden") == 1 then
+		return
+	end
+	show(menu, "welcome")
+end

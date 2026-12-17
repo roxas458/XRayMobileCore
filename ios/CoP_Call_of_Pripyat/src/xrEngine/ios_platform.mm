@@ -1,0 +1,862 @@
+// iOS application shell: what MainActivity.kt and ImeOverlay.kt do on Android.
+//
+// The engine runs on the main thread here (SDL's UIKit backend calls SDL_main
+// from applicationDidFinishLaunching), so UIKit can be used directly from the
+// engine's calls; delegate callbacks arrive while SDL pumps the run loop.
+//
+// Deliberately free of engine headers: Platform*.inl typedefs BOOL as int32_t,
+// Objective-C has its own BOOL. The engine sees only the extern "C" functions.
+//
+//   xr_ios_prepare      -- before the engine starts: storage layout, environment
+//                          (XRAY_APP_PATH, XR_USER_ROOT, XR_DEVICE_*), audio session,
+//                          launch arguments from the bundle;
+//   xr_ios_call_bool    -- isAudioFocusLost, hasModsAccess;
+//   xr_ios_call         -- exitAnimated, requestModsAccess, imeShow/imeHide,
+//                          touchLayoutExport/touchLayoutImport;
+//   xr_ios_ime_take     -- text of the input field above the keyboard, if it changed.
+
+#import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <Security/Security.h>
+
+#include <SDL.h>
+
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace
+{
+std::atomic<bool> g_audio_interrupted{ false };
+
+std::mutex g_ime_lock;
+std::string g_ime_pending;
+bool g_ime_has_pending = false;
+
+void set_env(const char* name, NSString* value)
+{
+    setenv(name, value ? value.UTF8String : "", 1);
+}
+
+UIViewController* top_view_controller()
+{
+    UIWindow* window = nil;
+    for (UIScene* scene in UIApplication.sharedApplication.connectedScenes)
+    {
+        if (![scene isKindOfClass:UIWindowScene.class])
+            continue;
+        for (UIWindow* w in ((UIWindowScene*)scene).windows)
+        {
+            if (w.isKeyWindow)
+            {
+                window = w;
+                break;
+            }
+        }
+        if (!window)
+            window = ((UIWindowScene*)scene).windows.firstObject;
+        if (window)
+            break;
+    }
+    UIViewController* vc = window.rootViewController;
+    while (vc.presentedViewController)
+        vc = vc.presentedViewController;
+    return vc;
+}
+
+// zip без сжатия (журналы небольшие): локальные заголовки, центральный каталог, CRC-32 своей таблицей.
+uint32_t crc32_update(uint32_t crc, const uint8_t* p, size_t n)
+{
+    static uint32_t table[256];
+    static bool ready = false;
+    if (!ready)
+    {
+        for (uint32_t i = 0; i < 256; ++i)
+        {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k)
+                c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[i] = c;
+        }
+        ready = true;
+    }
+    crc = ~crc;
+    while (n--)
+        crc = table[(crc ^ *p++) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+bool write_stored_zip(NSString* zipPath, NSArray<NSString*>* files)
+{
+    NSMutableData* out = [NSMutableData data];
+    NSMutableData* dir = [NSMutableData data];
+    auto put16 = [](NSMutableData* d, uint16_t v) { [d appendBytes:&v length:2]; };
+    auto put32 = [](NSMutableData* d, uint32_t v) { [d appendBytes:&v length:4]; };
+    uint16_t count = 0;
+    for (NSString* path in files)
+    {
+        NSData* data = [NSData dataWithContentsOfFile:path];
+        if (!data || data.length > 0x7FFFFFFF)
+            continue;
+        NSData* name = [path.lastPathComponent dataUsingEncoding:NSUTF8StringEncoding];
+        const uint32_t crc = crc32_update(0, (const uint8_t*)data.bytes, data.length);
+        // Время файла в формате MS-DOS (без этого проводник показывает 1 января 1980).
+        NSDate* mtime = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileModificationDate ?: NSDate.date;
+        NSDateComponents* c = [NSCalendar.currentCalendar components:(NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay |
+            NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond) fromDate:mtime];
+        const uint16_t dtime = uint16_t((c.hour << 11) | (c.minute << 5) | (c.second / 2));
+        const uint16_t ddate = uint16_t(((c.year - 1980) << 9) | (c.month << 5) | c.day);
+        const uint32_t offset = (uint32_t)out.length;
+        put32(out, 0x04034B50); put16(out, 20); put16(out, 0x0800); put16(out, 0); put16(out, dtime); put16(out, ddate);
+        put32(out, crc); put32(out, (uint32_t)data.length); put32(out, (uint32_t)data.length);
+        put16(out, (uint16_t)name.length); put16(out, 0);
+        [out appendData:name];
+        [out appendData:data];
+        put32(dir, 0x02014B50); put16(dir, 20); put16(dir, 20); put16(dir, 0x0800); put16(dir, 0); put16(dir, dtime); put16(dir, ddate);
+        put32(dir, crc); put32(dir, (uint32_t)data.length); put32(dir, (uint32_t)data.length);
+        put16(dir, (uint16_t)name.length); put16(dir, 0); put16(dir, 0); put16(dir, 0); put16(dir, 0); put32(dir, 0);
+        put32(dir, offset);
+        [dir appendData:name];
+        ++count;
+    }
+    if (!count)
+        return false;
+    const uint32_t dirOffset = (uint32_t)out.length;
+    [out appendData:dir];
+    put32(out, 0x06054B50); put16(out, 0); put16(out, 0); put16(out, count); put16(out, count);
+    put32(out, (uint32_t)dir.length); put32(out, dirOffset); put16(out, 0);
+    return [out writeToFile:zipPath atomically:YES];
+}
+
+// Имя устройства для имён сохранений, как sanitizeName() у Android: буквы, цифры, пробел и немногие знаки.
+// С iOS 16 UIDevice.name без особого разрешения -- просто «iPhone»/«iPad»; этого достаточно.
+NSString* device_name()
+{
+    NSString* raw = UIDevice.currentDevice.name ?: @"iPhone";
+    NSMutableString* out = [NSMutableString string];
+    for (NSUInteger i = 0; i < raw.length; ++i)
+    {
+        const unichar c = [raw characterAtIndex:i];
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            (c >= 0x410 && c <= 0x44F) || c == 0x401 || c == 0x451 || c == 0x404 || c == 0x454 || c == 0x406 ||
+            c == 0x456 || c == 0x407 || c == 0x457 || c == 0x490 || c == 0x491 || c == ' ' || c == '-' || c == '_' ||
+            c == '(' || c == ')' || c == '+' || c == '!';
+        if (ok)
+            [out appendFormat:@"%C", c];
+    }
+    NSString* name = [out stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (name.length > 40)
+        name = [name substringToIndex:40];
+    return name.length ? name : @"iPhone";
+}
+
+// Папка ресурсов, в которую можно писать. Данные игры лежат в бандле (Data/), а бандл только для чтения; движок же
+// пишет рядом с fsgame.ltx журналы (xr_events.log и т. п.). Здесь -- ссылки на всё содержимое Data/: читать как
+// из бандла, писать -- в эту папку. Путь к бандлу меняется с каждой установкой, поэтому ссылки пересоздаются при
+// каждом запуске (это мгновенно; данные не копируются).
+NSString* prepare_resource_root(NSString* data)
+{
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* support = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
+        stringByAppendingPathComponent:@"Game"];
+    [fm createDirectoryAtPath:support withIntermediateDirectories:YES attributes:nil error:nil];
+
+    // Старые ссылки (прежняя установка) -- прочь; свои файлы движка (журналы) остаются.
+    for (NSString* name in [fm contentsOfDirectoryAtPath:support error:nil])
+    {
+        NSString* path = [support stringByAppendingPathComponent:name];
+        NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
+        if ([attrs[NSFileType] isEqualToString:NSFileTypeSymbolicLink])
+            unlink(path.fileSystemRepresentation);
+    }
+    for (NSString* name in [fm contentsOfDirectoryAtPath:data error:nil])
+    {
+        if ([name isEqualToString:@"ios_args.txt"])
+            continue;
+        NSString* link = [support stringByAppendingPathComponent:name];
+        NSString* target = [data stringByAppendingPathComponent:name];
+        if ([fm fileExistsAtPath:link])
+        {
+            NSLog(@"OpenXRay: %@ already exists as a real file, bundle copy not linked", link);
+            continue;
+        }
+        symlink(target.fileSystemRepresentation, link.fileSystemRepresentation);
+    }
+    // Резервное копирование iCloud здесь ни к чему: всё восстановимо из бандла.
+    NSURL* url = [NSURL fileURLWithPath:support isDirectory:YES];
+    [url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    return support;
+}
+
+void setup_audio_session()
+{
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    // Как на Android: звук игры слышен и в беззвучном режиме (там у медиа его нет); музыка игрока уже играет --
+    // звучим вместе с ней, а не обрываем её.
+    const AVAudioSessionCategoryOptions options = session.isOtherAudioPlaying ? AVAudioSessionCategoryOptionMixWithOthers : 0;
+    [session setCategory:AVAudioSessionCategoryPlayback withOptions:options error:nil];
+    [session setActive:YES error:nil];
+    [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionInterruptionNotification
+                                                    object:session
+                                                     queue:nil
+                                                usingBlock:^(NSNotification* note) {
+        const auto type = AVAudioSessionInterruptionType([note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]);
+        if (type == AVAudioSessionInterruptionTypeBegan)
+            g_audio_interrupted = true;
+        else
+        {
+            [AVAudioSession.sharedInstance setActive:YES error:nil];
+            g_audio_interrupted = false;
+        }
+    }];
+    // Уход в фон iOS оформляет как начало прерывания звука, а конца прерывания при возвращении не присылает: флаг
+    // оставался поднятым, и движок держал звук на паузе («после сворачивания звук пропадает»). Вернулись на экран --
+    // сессию снова включаем и прерывание снимаем (звонок, если он идёт, пришлёт начало прерывания заново).
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification*) {
+        [AVAudioSession.sharedInstance setActive:YES error:nil];
+        g_audio_interrupted = false;
+    }];
+}
+
+void push_enter_key()
+{
+    SDL_Event e{};
+    e.type = SDL_KEYDOWN;
+    e.key.state = SDL_PRESSED;
+    e.key.keysym.scancode = SDL_SCANCODE_RETURN;
+    e.key.keysym.sym = SDLK_RETURN;
+    SDL_PushEvent(&e);
+    e.type = SDL_KEYUP;
+    e.key.state = SDL_RELEASED;
+    SDL_PushEvent(&e);
+}
+} // namespace
+
+// --- Поле ввода над клавиатурой ---------------------------------------------------------------------------------
+// Как ImeOverlay.kt: клавиатура работает с настоящим полем UIKit (подсказки, исправления, вставка), движок раз в
+// кадр забирает весь текст; Return -- клавиша Enter для игры. Клавиатуру убрали -- убираем и поле.
+
+@interface XRImeOverlay : NSObject <UITextFieldDelegate>
+@property(nonatomic, strong) UIView* bar;
+@property(nonatomic, strong) UITextField* field;
+@property(nonatomic) BOOL suppress;
+@end
+
+@implementation XRImeOverlay
+
+- (void)createIn:(UIView*)host
+{
+    self.bar = [[UIView alloc] initWithFrame:CGRectZero];
+    self.bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.63];
+    self.bar.hidden = YES;
+    self.field = [[UITextField alloc] initWithFrame:CGRectZero];
+    self.field.backgroundColor = [UIColor colorWithRed:24 / 255.0 green:22 / 255.0 blue:20 / 255.0 alpha:0.92];
+    self.field.textColor = [UIColor colorWithRed:240 / 255.0 green:217 / 255.0 blue:182 / 255.0 alpha:1];
+    self.field.font = [UIFont systemFontOfSize:20];
+    self.field.returnKeyType = UIReturnKeyDone;
+    self.field.autocorrectionType = UITextAutocorrectionTypeDefault;
+    self.field.keyboardAppearance = UIKeyboardAppearanceDark;
+    self.field.delegate = self;
+    UIView* pad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+    self.field.leftView = pad;
+    self.field.leftViewMode = UITextFieldViewModeAlways;
+    [self.field addTarget:self action:@selector(changed) forControlEvents:UIControlEventEditingChanged];
+    [self.bar addSubview:self.field];
+    [host addSubview:self.bar];
+
+    NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(keyboardFrame:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    [nc addObserver:self selector:@selector(keyboardHide:) name:UIKeyboardWillHideNotification object:nil];
+}
+
+- (void)layoutAboveKeyboard:(CGRect)keyboard
+{
+    UIView* host = self.bar.superview;
+    if (!host)
+        return;
+    const CGRect kb = [host convertRect:keyboard fromView:nil];
+    const CGFloat h = 48;
+    const CGFloat top = (kb.size.height > 0 ? kb.origin.y : host.bounds.size.height) - h;
+    const UIEdgeInsets safe = host.safeAreaInsets;
+    self.bar.frame = CGRectMake(0, top, host.bounds.size.width, h);
+    self.field.frame = CGRectMake(safe.left + 6, 4, host.bounds.size.width - safe.left - safe.right - 12, h - 8);
+}
+
+- (void)keyboardFrame:(NSNotification*)note
+{
+    if (!self.bar.hidden)
+        [self layoutAboveKeyboard:[note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue]];
+}
+
+- (void)keyboardHide:(NSNotification*)note
+{
+    if (!self.bar.hidden && self.field.isFirstResponder)
+        [self hide];
+}
+
+- (void)changed
+{
+    if (self.suppress)
+        return;
+    std::scoped_lock guard(g_ime_lock);
+    g_ime_pending = self.field.text.UTF8String ?: "";
+    g_ime_has_pending = true;
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField*)textField
+{
+    // Сначала текст (движок заберёт его в этом же кадре), потом Enter.
+    {
+        std::scoped_lock guard(g_ime_lock);
+        g_ime_pending = textField.text.UTF8String ?: "";
+        g_ime_has_pending = true;
+    }
+    push_enter_key();
+    return NO;
+}
+
+- (void)show:(NSString*)text
+{
+    UIViewController* vc = top_view_controller();
+    if (!vc)
+        return;
+    if (!self.bar)
+        [self createIn:vc.view];
+    else if (self.bar.superview != vc.view)
+        [vc.view addSubview:self.bar];
+    self.suppress = YES;
+    if (![self.field.text isEqualToString:text])
+        self.field.text = text;
+    self.suppress = NO;
+    [self layoutAboveKeyboard:CGRectZero];
+    self.bar.hidden = NO;
+    [self.bar.superview bringSubviewToFront:self.bar];
+    [self.field becomeFirstResponder];
+}
+
+- (void)hide
+{
+    if (!self.bar)
+        return;
+    [self.field resignFirstResponder];
+    self.bar.hidden = YES;
+    std::scoped_lock guard(g_ime_lock);
+    g_ime_has_pending = false;
+}
+@end
+
+// --- Файл раскладки: «Сохранить/Загрузить файл раскладки» -----------------------------------------------------
+// Как ACTION_CREATE_DOCUMENT / ACTION_OPEN_DOCUMENT у MainActivity: системное окно выбора места (Файлы, iCloud).
+
+@interface XRLayoutPicker : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic, copy) NSString* importTo;
+@end
+
+@implementation XRLayoutPicker
+
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls
+{
+    NSString* to = self.importTo;
+    self.importTo = nil;
+    if (!to || !urls.count)
+        return; // сохранение: файл уже записан самим окном выбора
+    NSURL* from = urls.firstObject;
+    const BOOL scoped = [from startAccessingSecurityScopedResource];
+    NSData* data = [NSData dataWithContentsOfURL:from];
+    if (scoped)
+        [from stopAccessingSecurityScopedResource];
+    if (!data)
+    {
+        NSLog(@"OpenXRay: layout file could not be read: %@", from);
+        return;
+    }
+    // Как у Android: во временный .part, затем переименование -- движок подхватит только целый файл.
+    NSString* part = [to stringByAppendingString:@".part"];
+    if ([data writeToFile:part atomically:NO])
+    {
+        unlink(to.fileSystemRepresentation);
+        rename(part.fileSystemRepresentation, to.fileSystemRepresentation);
+    }
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller
+{
+    self.importTo = nil;
+}
+@end
+
+namespace
+{
+XRImeOverlay* g_ime = nil;
+XRLayoutPicker* g_picker = nil;
+
+void layout_export(NSString* path)
+{
+    // Окно выбора берёт копию файла под тем именем, которое увидит игрок.
+    NSString* tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"stalker_touch_layout.ltx"];
+    unlink(tmp.fileSystemRepresentation);
+    if (![NSFileManager.defaultManager copyItemAtPath:path toPath:tmp error:nil])
+        return;
+    if (!g_picker)
+        g_picker = [XRLayoutPicker new];
+    g_picker.importTo = nil;
+    UIDocumentPickerViewController* picker =
+        [[UIDocumentPickerViewController alloc] initForExportingURLs:@[ [NSURL fileURLWithPath:tmp] ] asCopy:YES];
+    picker.delegate = g_picker;
+    [top_view_controller() presentViewController:picker animated:YES completion:nil];
+}
+
+void layout_import(NSString* path)
+{
+    if (!g_picker)
+        g_picker = [XRLayoutPicker new];
+    g_picker.importTo = path;
+    UIDocumentPickerViewController* picker =
+        [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ] asCopy:YES];
+    picker.delegate = g_picker;
+    [top_view_controller() presentViewController:picker animated:YES completion:nil];
+}
+} // namespace
+
+// --- Сигнал «играет сейчас» ----------------------------------------------------------------------------------------
+// Как SiteLink.sendPing на Android: раз в 150 с, пока игра на экране, GET /api/ping.php. На сайт уходит только случайный
+// номер установки, общий номер устройства для частей (identifierForVendor), ключ игры и версия с меткой «iOS».
+// Сначала https, при неудаче -- http (у части игроков https к хостингу не открывается). Отключение: ключ sitelink_ping = NO
+// в NSUserDefaults.
+namespace
+{
+NSTimer* g_ping_timer = nil;
+
+NSString* ping_game()
+{
+    NSString* b = NSBundle.mainBundle.bundleIdentifier ?: @"";
+    if ([b containsString:@"clearsky"])
+        return @"cs";
+    if ([b containsString:@"callofpripyat"])
+        return @"cop";
+    if ([b containsString:@"shadowofchernobyl"])
+        return @"soc";
+    // Подпись через сторонние сервисы (Loadly и др.) меняет bundle id: тогда часть берётся из аргументов запуска
+    // в бандле (Data/ios_args.txt: -cs / -soc / -cop), они от подписи не зависят.
+    NSString* args = [NSString stringWithContentsOfFile:[[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Data"]
+                                                            stringByAppendingPathComponent:@"ios_args.txt"]
+                                               encoding:NSUTF8StringEncoding error:nil];
+    for (NSString* tok in [args componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])
+    {
+        if ([tok isEqualToString:@"-cs"])
+            return @"cs";
+        if ([tok isEqualToString:@"-soc"])
+            return @"soc";
+        if ([tok isEqualToString:@"-cop"])
+            return @"cop";
+    }
+    return nil;
+}
+
+NSString* ping_install_id()
+{
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSString* sid = [d stringForKey:@"sitelink_id"];
+    if (sid.length >= 16)
+        return sid;
+    NSMutableString* s = [NSMutableString string];
+    for (int i = 0; i < 16; ++i)
+        [s appendFormat:@"%02x", arc4random_uniform(256)];
+    [d setObject:s forKey:@"sitelink_id"];
+    return s;
+}
+
+void ping_send(NSArray<NSString*>* hosts, NSString* query)
+{
+    if (!hosts.count)
+        return;
+    NSURL* url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/api/ping.php?%@", hosts.firstObject, query]];
+    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
+    req.timeoutInterval = 4;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    NSArray<NSString*>* rest = [hosts subarrayWithRange:NSMakeRange(1, hosts.count - 1)];
+    [[NSURLSession.sharedSession dataTaskWithRequest:req
+                                   completionHandler:^(NSData*, NSURLResponse* resp, NSError* err) {
+                                       const NSInteger code = [resp isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse*)resp).statusCode : 0;
+                                       if ((err || code >= 400) && rest.count)
+                                           ping_send(rest, query);
+                                   }] resume];
+}
+
+void ping_now()
+{
+    NSString* game = ping_game();
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    if (!game || ([d objectForKey:@"sitelink_ping"] && ![d boolForKey:@"sitelink_ping"]))
+        return;
+    NSString* vendor = [[UIDevice.currentDevice.identifierForVendor.UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""] lowercaseString];
+    NSString* ver = [NSBundle.mainBundle objectForInfoDictionaryKey:@"XRVersionName"]
+        ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    NSString* v = [[ver stringByAppendingString:@" iOS"] stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet];
+    NSMutableString* q = [NSMutableString stringWithFormat:@"id=%@&g=%@", ping_install_id(), game];
+    if (vendor.length)
+        [q appendFormat:@"&u=%@", vendor];
+    [q appendFormat:@"&v=%@&p=ios", v];
+    ping_send(@[ @"https://mobilestalker.ru", @"http://mobilestalker.ru" ], q);
+}
+
+void setup_site_ping()
+{
+    NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+    void (^start)(NSNotification*) = ^(NSNotification*) {
+        [g_ping_timer invalidate];
+        ping_now();
+        g_ping_timer = [NSTimer scheduledTimerWithTimeInterval:150 repeats:YES block:^(NSTimer*) { ping_now(); }];
+    };
+    [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:start];
+    [nc addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification*) {
+                    [g_ping_timer invalidate];
+                    g_ping_timer = nil;
+                }];
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+        start(nil);
+}
+} // namespace
+
+// --- Окно «Вышло обновление» при запуске -------------------------------------------------------------------------
+// Как LauncherActivity.preLaunchUpdate на Android: до загрузки движка спрашиваем сайт о последней версии этой части
+// для iOS (GET /api/version.php?g=ios-<игра>&s=1, ответ подписан тем же ключом, что и у Android) и, если на сайте
+// версия новее установленной, показываем окно с кнопками «Скачать на сайте» и «Позже». Скачать IPA прямо из
+// приложения iOS не даёт: окно открывает страницу сайта в Safari. «Позже» молчит сутки. Нет сети или подпись не сошлась --
+// окна нет, игра запускается как обычно. Проверка окна без новой версии на сайте: пустой файл update_test в «Документах».
+namespace
+{
+NSString* const kUpdatePubKey = @"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEu9rD8RQ2ZDt/rX08/k/zsVtNCjC1Tg3Wc144ygyJP9lnLQ0WXTGxBrVDHkkPQ5rZBzfYr/IQhLyPDBZkdN58EQ==";
+
+bool update_signature_ok(NSString* data, NSString* sigB64)
+{
+    NSData* spki = [[NSData alloc] initWithBase64EncodedString:kUpdatePubKey options:0];
+    NSData* sig = [[NSData alloc] initWithBase64EncodedString:sigB64 ?: @"" options:0];
+    if (spki.length < 65 || !sig.length)
+        return false;
+    // Открытый ключ в формате X.509: точка кривой P-256 (65 байт) -- последние байты.
+    NSData* point = [spki subdataWithRange:NSMakeRange(spki.length - 65, 65)];
+    NSDictionary* attrs = @{
+        (__bridge id)kSecAttrKeyType : (__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
+        (__bridge id)kSecAttrKeyClass : (__bridge id)kSecAttrKeyClassPublic,
+    };
+    SecKeyRef key = SecKeyCreateWithData((__bridge CFDataRef)point, (__bridge CFDictionaryRef)attrs, nullptr);
+    if (!key)
+        return false;
+    const bool ok = SecKeyVerifySignature(key, kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
+        (__bridge CFDataRef)[data dataUsingEncoding:NSUTF8StringEncoding], (__bridge CFDataRef)sig, nullptr);
+    CFRelease(key);
+    return ok;
+}
+
+// Блокирующая: до ~3,5 с на адрес. Возвращает разобранный json с подписью, проверенной ключом, или nil.
+NSDictionary* update_fetch(NSString* game)
+{
+    NSString* path = [NSString stringWithFormat:@"/api/version.php?g=ios-%@&s=1", game];
+    for (NSString* host in @[ @"https://mobilestalker.ru", @"http://mobilestalker.ru" ])
+    {
+        NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[host stringByAppendingString:path]]];
+        req.timeoutInterval = 3;
+        req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+        [req setValue:[@"StalkerMobile/" stringByAppendingString:game] forHTTPHeaderField:@"User-Agent"];
+        __block NSData* body = nil;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [[NSURLSession.sharedSession dataTaskWithRequest:req
+                                       completionHandler:^(NSData* d, NSURLResponse* resp, NSError* err) {
+                                           const NSInteger code = [resp isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse*)resp).statusCode : 0;
+                                           if (!err && code == 200)
+                                               body = d;
+                                           dispatch_semaphore_signal(done);
+                                       }] resume];
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)));
+        NSData* got = body;
+        if (!got)
+            continue;
+        NSDictionary* outer = [NSJSONSerialization JSONObjectWithData:got options:0 error:nil];
+        if (![outer isKindOfClass:NSDictionary.class])
+            continue;
+        NSString* data = outer[@"data"];
+        if (![data isKindOfClass:NSString.class] || !update_signature_ok(data, outer[@"sig"]))
+            continue;
+        NSDictionary* info = [NSJSONSerialization JSONObjectWithData:[data dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        return [info isKindOfClass:NSDictionary.class] ? info : nil;
+    }
+    return nil;
+}
+
+bool update_ru()
+{
+    NSString* lang = NSLocale.preferredLanguages.firstObject ?: @"en";
+    for (NSString* p in @[ @"ru", @"uk", @"be", @"kk", @"ky", @"uz", @"tg", @"az", @"tk" ])
+        if ([lang hasPrefix:p])
+            return true;
+    return false;
+}
+
+// Журнал проверки (Документы/update_check.log, виден в «Файлах»): что спросили, что ответил сайт, почему окна нет.
+NSString* g_update_log_path = nil;
+void update_log(NSString* line)
+{
+    NSLog(@"OpenXRay update: %@", line);
+    if (!g_update_log_path)
+        return;
+    NSFileHandle* h = [NSFileHandle fileHandleForWritingAtPath:g_update_log_path];
+    if (!h)
+    {
+        [@"" writeToFile:g_update_log_path atomically:NO encoding:NSUTF8StringEncoding error:nil];
+        h = [NSFileHandle fileHandleForWritingAtPath:g_update_log_path];
+    }
+    [h seekToEndOfFile];
+    [h writeData:[[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
+void update_check_at_launch(NSString* documents)
+{
+    g_update_log_path = [documents stringByAppendingPathComponent:@"update_check.log"];
+    [[NSFileManager defaultManager] removeItemAtPath:g_update_log_path error:nil];
+    NSString* game = ping_game();
+    update_log([NSString stringWithFormat:@"bundle id %@, часть %@", NSBundle.mainBundle.bundleIdentifier, game ?: @"не определена"]);
+    if (!game)
+        return;
+    // Проверка окна у разработчика (файл update_test в «Документах»): сервер не нужен, на сайте ничего не публикуется,
+    // поэтому остальные игроки окна не увидят. Данные подставляются тестовые, кнопка ведёт на /install-ios/.
+    const bool forced = [NSFileManager.defaultManager fileExistsAtPath:[documents stringByAppendingPathComponent:@"update_test"]];
+    NSDictionary* info = forced ? @{ @"code" : @99999999, @"name" : @"TEST", @"notes" : @"Проверка окна обновления (файл update_test).", @"url" : @"/install-ios/" }
+                                : update_fetch(game);
+    update_log(forced ? @"режим update_test: тестовые данные" : [NSString stringWithFormat:@"ответ сайта: %@", info ? @"получен, подпись верна" : @"нет (сети нет, версия для iOS не задана или подпись не сошлась)"]);
+    if (!info)
+        return;
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSBundle* b = NSBundle.mainBundle;
+    const long code = [info[@"code"] respondsToSelector:@selector(longValue)] ? [info[@"code"] longValue] : 0;
+    NSString* name = [[info[@"name"] isKindOfClass:NSString.class] ? info[@"name"] : @"" stringByReplacingOccurrencesOfString:@"|" withString:@" "];
+    name = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    const long installed = [[b objectForInfoDictionaryKey:@"XRVersionCode"] longValue];
+    NSString* installedName = [([b objectForInfoDictionaryKey:@"XRVersionName"] ?: @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // Код на сайте мог разойтись с кодом сборки; та же версия по имени -- не обновление.
+    const bool sameName = name.length && [name caseInsensitiveCompare:installedName] == NSOrderedSame;
+    const bool newer = code > 0 && (forced || (code > installed && !sameName));
+    NSString* laterKey = [NSString stringWithFormat:@"update_later_%ld", code];
+    const bool postponed = !forced && [d doubleForKey:laterKey] > NSDate.date.timeIntervalSince1970;
+    update_log([NSString stringWithFormat:@"на сайте код %ld «%@», установлен код %ld «%@», новее %d, отложено %d", code, name, installed, installedName, (int)newer, (int)postponed]);
+    if (!newer || postponed)
+        return;
+    update_log(@"показываю окно");
+
+    const bool ru = update_ru();
+    NSString* notes = [([info[@"notes"] isKindOfClass:NSString.class] ? info[@"notes"] : @"") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (notes.length > 900)
+        notes = [[notes substringToIndex:900] stringByAppendingString:@"..."];
+    NSMutableString* text = [NSMutableString string];
+    [text appendFormat:ru ? @"Вышла новая версия: %@.\nРекомендуем скачать её на сайте mobilestalker.com и установить поверх текущей, как в прошлый раз.\n"
+                          : @"A new version is available: %@.\nWe recommend downloading it from mobilestalker.com and installing it over the current one.\n",
+        name.length ? name : @"?"];
+    if (notes.length)
+        [text appendFormat:@"\n%@\n", notes];
+    NSString* url = [info[@"url"] isKindOfClass:NSString.class] ? info[@"url"] : @"";
+    if (![url hasPrefix:@"http"])
+        url = [@"https://mobilestalker.com" stringByAppendingString:url.length ? url : @"/install-ios/"];
+
+    UIWindow* win = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIViewController* vc = [UIViewController new];
+    vc.view.backgroundColor = UIColor.blackColor;
+    win.rootViewController = vc;
+    win.windowLevel = UIWindowLevelAlert;
+    [win makeKeyAndVisible];
+    __block bool finished = false;
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:ru ? @"Доступно обновление" : @"Update available"
+                                                                   message:text
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:ru ? @"Скачать на сайте" : @"Download from the site"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction*) {
+                                                NSURL* u = [NSURL URLWithString:url];
+                                                if (u)
+                                                    [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+                                                finished = true;
+                                            }]];
+    [alert addAction:[UIAlertAction actionWithTitle:ru ? @"Позже" : @"Later"
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction*) {
+                                                [d setDouble:NSDate.date.timeIntervalSince1970 + 24 * 3600 forKey:laterKey];
+                                                finished = true;
+                                            }]];
+    [vc presentViewController:alert animated:YES completion:nil];
+    // Движок ещё не запущен: ждём ответа игрока, пока крутится цикл событий.
+    while (!finished)
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    win.hidden = YES;
+}
+} // namespace
+
+// Для формы отчёта (ios_report.mm). Архив как у LogShare.kt: последний openxray*.log (из «Документы/logs»),
+// xr_events.log и отчёты о непринятых шейдерах (failed_*.errors.txt) из папки игры.
+NSString* xr_ios_build_logs_zip()
+{
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString* logs = [documents stringByAppendingPathComponent:@"logs"];
+    NSString* root = [NSString stringWithUTF8String:getenv("XRAY_APP_PATH") ?: ""];
+    NSMutableArray<NSString*>* files = [NSMutableArray array];
+    NSDate* newest = nil;
+    NSString* newestPath = nil;
+    for (NSString* name in [fm contentsOfDirectoryAtPath:logs error:nil])
+    {
+        if (![name.lowercaseString hasPrefix:@"openxray"] || ![name.lowercaseString hasSuffix:@".log"])
+            continue;
+        NSString* full = [logs stringByAppendingPathComponent:name];
+        NSDate* m = [fm attributesOfItemAtPath:full error:nil].fileModificationDate;
+        if (!newest || [m compare:newest] == NSOrderedDescending)
+        {
+            newest = m;
+            newestPath = full;
+        }
+    }
+    if (newestPath)
+        [files addObject:newestPath];
+    NSString* events = [root stringByAppendingPathComponent:@"xr_events.log"];
+    if ([fm fileExistsAtPath:events])
+        [files addObject:events];
+    int errors = 0;
+    for (NSString* name in [fm contentsOfDirectoryAtPath:root error:nil])
+        if ([name hasPrefix:@"failed_"] && [name hasSuffix:@".errors.txt"] && errors++ < 30)
+            [files addObject:[root stringByAppendingPathComponent:name]];
+    if (!files.count)
+        return nil;
+    NSDateFormatter* df = [NSDateFormatter new];
+    df.dateFormat = @"yyyy-MM-dd_HH-mm";
+    NSString* zipPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"logs_%@_%@.zip", NSBundle.mainBundle.bundleIdentifier.pathExtension,
+            [df stringFromDate:NSDate.date]]];
+    return write_stored_zip(zipPath, files) ? zipPath : nil;
+}
+
+bool xr_ios_write_zip(NSString* zipPath, NSArray<NSString*>* files) { return write_stored_zip(zipPath, files); }
+UIViewController* xr_ios_top_vc() { return top_view_controller(); }
+void xr_ios_show_report(); // ios_report.mm
+
+extern "C" void xr_ios_prepare(char* args, size_t args_size)
+{
+    @autoreleasepool
+    {
+        NSString* data = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Data"];
+        NSString* game = data;
+        // Отладочная сборка без данных (package_ipa.py --no-data): данные игры один раз кладутся в контейнер
+        // (Library/GameData, afcclient --container ... put), и при каждой переустановке передаётся только движок.
+        if (![NSFileManager.defaultManager fileExistsAtPath:[data stringByAppendingPathComponent:@"fsgame.ltx"]])
+        {
+            game = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
+                stringByAppendingPathComponent:@"GameData"];
+            NSLog(@"OpenXRay: no data in the bundle, using %@", game);
+        }
+        NSString* root = prepare_resource_root(game);
+        set_env("XRAY_APP_PATH", root);
+
+        // Папка игрока: сохранения, user.ltx, раскладка, моды (gamedata) -- в «Документах» приложения, их видно
+        // в «Файлах» («На iPhone» -> имя игры) и через Finder/iTunes, как папку «STALKER ...» в памяти Android.
+        NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+        [NSFileManager.defaultManager createDirectoryAtPath:[documents stringByAppendingPathComponent:@"gamedata"]
+                                withIntermediateDirectories:YES attributes:nil error:nil];
+        set_env("XR_USER_ROOT", documents);
+        setup_site_ping();
+        update_check_at_launch(documents);
+
+        set_env("XR_DEVICE_NAME", device_name());
+        setenv("XR_DEVICE_TABLET", UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "1" : "0", 1);
+        // Живая консоль (android_cmd.txt рядом с fsgame.ltx) -- по файлу live_console в «Документах» и всегда в
+        // отладочной сборке без данных в бандле (её ставят только с компьютера разработчика).
+        const bool live = game != data ||
+            [NSFileManager.defaultManager fileExistsAtPath:[documents stringByAppendingPathComponent:@"live_console"]];
+        setenv("XR_LIVE_CONSOLE", live ? "1" : "0", 1);
+
+        setup_audio_session();
+        UIApplication.sharedApplication.idleTimerDisabled = YES; // экран не гаснет посреди игры
+
+        // Аргументы запуска -- из бандла (у каждой части свои: -cs, -soc, -cop ...), см. ios/package_ipa.sh.
+        args[0] = 0;
+        NSString* line = [NSString stringWithContentsOfFile:[data stringByAppendingPathComponent:@"ios_args.txt"]
+                                                   encoding:NSUTF8StringEncoding error:nil];
+        line = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (line.length)
+            strlcpy(args, line.UTF8String, args_size);
+        NSLog(@"OpenXRay: resources %@, player folder %@, args \"%s\"", root, documents, args);
+    }
+}
+
+// Масштаб экрана: пикселей панели на точку UIKit (iPhone 17 -- 3).
+extern "C" float xr_ios_screen_scale()
+{
+    return float(UIScreen.mainScreen.nativeScale);
+}
+
+// Установка и удаление модов (ios_mod_installer.mm): окно выбора -- UIDocumentPickerViewController, разбор -- libarchive.
+extern "C" void xr_ios_mod_command(const char* cmd);
+extern "C" bool xr_ios_mod_status(char* out, size_t size);
+
+// Метод MainActivity, возвращающий строку (на Android -- через JNI): modStatus.
+extern "C" bool xr_ios_get_str(const char* method, char* out, size_t size)
+{
+    if (!strcmp(method, "modStatus"))
+        return xr_ios_mod_status(out, size);
+    return false;
+}
+
+extern "C" bool xr_ios_call_bool(const char* method)
+{
+    if (!strcmp(method, "isAudioFocusLost"))
+        return g_audio_interrupted.load();
+    if (!strcmp(method, "hasModsAccess"))
+        return true; // «Документы» приложения доступны всегда, разрешение не нужно
+    return false;
+}
+
+extern "C" void xr_ios_call(const char* method, const char* utf8_arg)
+{
+    @autoreleasepool
+    {
+        NSString* arg = utf8_arg ? [NSString stringWithUTF8String:utf8_arg] : nil;
+        if (!strcmp(method, "imeShow"))
+        {
+            if (!g_ime)
+                g_ime = [XRImeOverlay new];
+            [g_ime show:arg ?: @""];
+        }
+        else if (!strcmp(method, "imeHide"))
+            [g_ime hide];
+        else if (!strcmp(method, "modCommand") && utf8_arg)
+            xr_ios_mod_command(utf8_arg);
+        else if (!strcmp(method, "touchLayoutExport") && arg)
+            layout_export(arg);
+        else if (!strcmp(method, "touchLayoutImport") && arg)
+            layout_import(arg);
+        else if (!strcmp(method, "sendLogs"))
+            xr_ios_show_report(); // форма отчёта (ios_report.mm)
+        else if (!strcmp(method, "exitAnimated"))
+        {
+            // Настройки и журнал движок уже записал. Своей анимации выхода у iOS нет -- приложение просто закрывается.
+            _exit(0);
+        }
+        // requestModsAccess: на iOS спрашивать нечего.
+    }
+}
+
+extern "C" bool xr_ios_ime_take(char* utf8_out, size_t size)
+{
+    std::scoped_lock guard(g_ime_lock);
+    if (!g_ime_has_pending)
+        return false;
+    g_ime_has_pending = false;
+    strlcpy(utf8_out, g_ime_pending.c_str(), size);
+    return true;
+}

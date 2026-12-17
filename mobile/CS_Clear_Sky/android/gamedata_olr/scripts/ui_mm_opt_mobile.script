@@ -1,0 +1,367 @@
+-- Опции > Игра: то, что есть только в мобильной версии.
+--
+-- «Язык текста» и «Язык озвучки» -- под «Сложностью» (android_text_lang,
+-- android_voice_lang; действуют со следующего запуска). «Обновления» --
+-- Telegram-канал порта. «Счётчик FPS» -- обычная настройка (rs_fps). «Моды» -- переключатель с
+-- доступом к общей памяти: моды лежат в папке «STALKER Clear Sky», как папка
+-- игры на ПК. Без доступа переключатель не включается: игра показывает окно,
+-- по «ОК» открывает запрос доступа, а когда игрок вернётся с разрешением --
+-- включает моды сама. Действуют моды со следующего запуска: файлы игры
+-- подключаются при старте.
+--
+-- Вызывается из mobile_adapt.script: add_gameplay -- из вкладки «Игра»,
+-- update -- из Update окна опций.
+
+local function console()
+	return get_console()
+end
+
+-- Разметка вкладки «Игра»: в Тени Чернобыля она своя (флажки штатной вкладки стоят иначе).
+local function gameplay_node()
+	if is_olr ~= nil and is_olr() then
+		return "opt_gameplay_mobile_olr"
+	end
+	if is_shadow_of_chernobyl ~= nil and is_shadow_of_chernobyl() then
+		return "opt_gameplay_mobile_soc"
+	end
+	return "opt_gameplay_mobile"
+end
+
+local function has_access()
+	console():execute("mods_access_update")
+	return console():get_integer("mods_access") == 1
+end
+
+local function show_message(handler, text_id, kind)
+	handler.mods_msg_kind = kind
+	handler.mods_msg:InitMessageBox((is_shadow_of_chernobyl ~= nil and is_shadow_of_chernobyl()) and "message_box_error" or "message_box_ok")
+	local text = game.translate_string(text_id)
+	-- Тексты общие с Чистым небом: в Тени Чернобыля папка игры -- «STALKER Shadow of Chernobyl» (20.10).
+	if is_shadow_of_chernobyl ~= nil and is_shadow_of_chernobyl() then
+		text = string.gsub(text, "STALKER Clear Sky", "STALKER Shadow of Chernobyl")
+	end
+	handler.mods_msg:SetText(text)
+	handler:GetHolder():start_stop_menu(handler.mods_msg, true)
+end
+
+local function on_mods_clicked(handler)
+	local want = handler.mods_check:GetCheck()
+	if want then
+		if has_access() then
+			console():execute("mods_enabled 1")
+			show_message(handler, "ui_mm_mods_restart", "info")
+		else
+			handler.mods_check:SetCheck(false)
+			show_message(handler, "ui_mm_mods_access", "access")
+		end
+	else
+		console():execute("mods_enabled 0")
+		show_message(handler, "ui_mm_mods_off", "info")
+	end
+end
+
+local function on_mods_msg_ok(handler)
+	if handler.mods_msg_kind == "access" then
+		handler.mods_pending = true
+		handler.mods_wait = 0
+		console():execute("mods_request_access")
+	end
+	handler.mods_msg_kind = nil
+end
+
+local function on_lang_changed(handler)
+	show_message(handler, "ui_mm_lang_restart", "info")
+end
+
+-- Языки -- сразу под «Сложностью». Вкладку строит скрипт игры или мода, и его
+-- элементы без имён, поэтому всё ниже «Сложности» сдвигается целиком -- на
+-- столько, сколько было пустого места под ней не хватает двум строкам.
+local function add_languages(wnd, xml, handler)
+	if console():get_string("android_langs") == "" then
+		return
+	end
+	wnd:ShiftChildrenBelow(45, 25)
+	-- Цвет подписей -- как у «Сложности» этой части (в ЧН -- ui_6, в ТЧ и ЗП свои), а не один на все (22.10).
+	local oxml = CScriptXmlInit()
+	oxml:ParseFile("ui_mm_opt.xml")
+	local probe = oxml:InitStatic("tab_gameplay:cap_difficulty", wnd)
+	probe:Show(false)
+	local color = probe:GetTextColor()
+	xml:InitStatic("opt_gameplay_mobile:cap_text_lang", wnd):TextControl():SetTextColor(color)
+	xml:InitStatic("opt_gameplay_mobile:cap_voice_lang", wnd):TextControl():SetTextColor(color)
+	-- Голос -- раньше текста: открытый список ложится поверх того, что ниже.
+	local voice = xml:InitComboBox("opt_gameplay_mobile:list_voice_lang", wnd)
+	local text = xml:InitComboBox("opt_gameplay_mobile:list_text_lang", wnd)
+	handler:Register(text, "list_text_lang")
+	handler:Register(voice, "list_voice_lang")
+	handler:AddCallback("list_text_lang", ui_events.LIST_ITEM_SELECT, on_lang_changed, handler)
+	handler:AddCallback("list_voice_lang", ui_events.LIST_ITEM_SELECT, on_lang_changed, handler)
+end
+
+local function on_updates(handler)
+	console():execute("open_url https://t.me/mobile_stalker")
+end
+
+-- «Обновления». У «Повелителя Зоны» во вкладке три кнопки поля зрения:
+-- «Установить (FOV 75)», «Установить (FOV 90)», «По умолчанию». Вторая
+-- убирается, «По умолчанию» встаёт на её место, «Обновления» -- на место
+-- «По умолчанию». В оригинальной вкладке своя кнопка обновлений уже есть
+-- (ведёт туда же -- mobile_adapt.script).
+local function add_updates(wnd, xml, handler)
+	if wnd:FindChild("btn_check_updates") ~= nil then
+		return
+	end
+	local btn = xml:Init3tButton(gameplay_node() .. ":btn_updates", wnd)
+	handler.btn_mobile_updates = btn
+	handler:Register(btn, "btn_mobile_updates")
+	handler:AddCallback("btn_mobile_updates", ui_events.BUTTON_CLICKED, on_updates, handler)
+
+	local fov75 = wnd:FindChild("btn_fov_75")
+	local fov90 = wnd:FindChild("btn_fov_90")
+	local fov_def = wnd:FindChild("btn_fov_default")
+	if fov90 ~= nil and fov_def ~= nil then
+		-- Ряд кнопок -- на прежнюю высоту (y 290 у мода плюс 8): вся вкладка
+		-- сдвинута ради языков, а ниже рамка и «Применить».
+		local y = btn:GetWndPos().y
+		local def_x = fov_def:GetWndPos().x
+		fov_def:SetWndPos(vector2():set(fov90:GetWndPos().x, y))
+		btn:SetWndPos(vector2():set(def_x, y))
+		if fov75 ~= nil then
+			fov75:SetWndPos(vector2():set(fov75:GetWndPos().x, y))
+		end
+		-- Не Show(false): вкладка при показе включает всех детей обратно.
+		fov90:SetWndPos(vector2():set(-10000, -10000))
+		fov90:Enable(false)
+	end
+end
+
+-- «Отправить логи» (24.10): кнопка слева от кнопки обновлений вкладки (ref), окно -- ui_mobile_notice («logs»).
+function add_send_logs(wnd, ref, handler, node)
+	if ref == nil then
+		return
+	end
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_mm_opt_touch.xml")
+	local btn = xml:Init3tButton(node, wnd)
+	local pos = ref:GetWndPos()
+	btn:SetWndPos(vector2():set(pos.x - btn:GetWidth() - 6, pos.y))
+	btn:SetWndSize(vector2():set(btn:GetWidth(), ref:GetHeight()))
+	handler:Register(btn, "btn_send_logs")
+	handler:AddCallback("btn_send_logs", ui_events.BUTTON_CLICKED, function()
+		get_console():execute("android_send_logs")
+	end, handler)
+end
+
+function add_gameplay(wnd, handler)
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_mm_opt_touch.xml")
+	xml:InitCheck(gameplay_node() .. ":check_fps", wnd)
+
+	handler.mods_check = xml:InitCheck(gameplay_node() .. ":check_mods", wnd)
+	handler:Register(handler.mods_check, "check_mods")
+	handler.mods_check:SetCheck(console():get_integer("mods_enabled") == 1 and has_access())
+
+	-- Автосохранение раз в 5 минут: применяется сразу (autosave_timer).
+	handler.autosave_check = xml:InitCheck(gameplay_node() .. ":check_autosave", wnd)
+	handler:Register(handler.autosave_check, "check_autosave")
+	handler.autosave_check:SetCheck(console():get_integer("autosave_timer") == 1)
+	handler:AddCallback("check_autosave", ui_events.BUTTON_CLICKED, function()
+		console():execute("autosave_timer " .. (handler.autosave_check:GetCheck() and "1" or "0"))
+	end, handler)
+
+	-- «Заставка при запуске»: ролики при старте игры (intro_enabled; по умолчанию выключено, 24.10).
+	handler.intro_check = xml:InitCheck(gameplay_node() .. ":check_intro", wnd)
+	handler:Register(handler.intro_check, "check_intro")
+	handler.intro_check:SetCheck(console():get_integer("intro_enabled") == 1)
+	handler:AddCallback("check_intro", ui_events.BUTTON_CLICKED, function()
+		console():execute("intro_enabled " .. (handler.intro_check:GetCheck() and "1" or "0"))
+	end, handler)
+
+	-- Тень Чернобыля: версия 1.0004 для модов под неё -- без архивов патчей 1.0005/1.0006, со следующего запуска.
+	if is_shadow_of_chernobyl ~= nil and is_shadow_of_chernobyl() and not (is_olr ~= nil and is_olr()) then
+		handler.v1004_check = xml:InitCheck(gameplay_node() .. ":check_version_1004", wnd)
+		handler:Register(handler.v1004_check, "check_version_1004")
+		handler.v1004_check:SetCheck(console():get_integer("soc_version_1004") == 1)
+		handler:AddCallback("check_version_1004", ui_events.BUTTON_CLICKED, function()
+			console():execute("soc_version_1004 " .. (handler.v1004_check:GetCheck() and "1" or "0"))
+			show_message(handler, handler.v1004_check:GetCheck() and "ui_mm_version_1004_on" or "ui_mm_version_1004_off", "info")
+		end, handler)
+	end
+
+	handler.mods_msg = CUIMessageBoxEx()
+	handler:Register(handler.mods_msg, "mods_msg")
+
+	handler:AddCallback("check_mods", ui_events.BUTTON_CLICKED, on_mods_clicked, handler)
+	handler:AddCallback("mods_msg", ui_events.MESSAGE_BOX_OK_CLICKED, on_mods_msg_ok, handler)
+
+	-- После «Счётчика FPS» и «Модов»: они сдвигаются вместе с остальным.
+	add_languages(wnd, xml, handler)
+	add_updates(wnd, xml, handler)
+	add_send_logs(wnd, handler.btn_mobile_updates or wnd:FindChild("btn_check_updates"), handler, gameplay_node() .. ":btn_send_logs")
+	-- Oblivion Lost Remake: поле зрения и инерция камеры есть в собственных опциях мода
+	if not (is_olr ~= nil and is_olr()) then
+		add_fov(wnd, xml, handler)
+	end
+end
+
+-- «Поле зрения»: ползунок 45-90 (посередине -- 67.5, как в игре по умолчанию) и число справа, под всеми флажками
+-- вкладки, над кнопками внизу (решение пользователя 24.10). Число следит за ползунком (sync_video_rows).
+function add_fov(wnd, xml, handler)
+	local node = gameplay_node()
+	-- Нижние кнопки вкладки (y >= 280: «Обновления», поле зрения «Повелителя») -- не строки.
+	local y = wnd:ChildrenBottom(280) + 6
+	local cap = xml:InitStatic(node .. ":cap_fov", wnd)
+	cap:SetWndPos(vector2():set(cap:GetWndPos().x, y))
+	local track = xml:InitTrackBar(node .. ":track_fov", wnd)
+	track:SetWndPos(vector2():set(track:GetWndPos().x, y + 4))
+	handler:Register(track, "track_fov")
+	local box = ui_touch_numbox.add(wnd, xml, node .. ":edit_fov", track, "fov", 45, 90, 1)
+	box.edit:SetWndPos(vector2():set(box.edit:GetWndPos().x, y + 1))
+	ui_touch_numbox.hook(handler, box, "edit_fov")
+	gameplay_numboxes = { box }
+end
+
+-- Игрок ушёл давать доступ: когда вернётся с разрешением, моды включаются
+-- сами (проверка раз в полсекунды, пока ждём).
+-- Опции > Видео, под всеми ползунками (решение пользователя 21.10):
+--  «Разрешение рендеринга» -- ползунок 1-100 % (vid_render_scale; мир меньше экрана, интерфейс в полный размер;
+--  действует по «Применить», с перезапуском видео) и число справа;
+--  «Ограничение FPS» -- флажок (rs_fps_cap) и поле с числом кадров (rs_fps_cap_value), применяются сразу.
+-- Строки встают под последним элементом вкладки, а по x -- как ползунок яркости: разметка у ТЧ, ЧН, ЗП и модов разная.
+function add_video_rows(self, xml, handler)
+	local bottom = self:ChildrenBottom(300)
+	-- Где у вкладки подпись и ползунок: те же узлы разметки, скрытые копии.
+	local cap_probe = xml:InitStatic("tab_video:cap_brightness", self)
+	local track_probe = xml:InitTrackBar("tab_video:track_brightness", self)
+	cap_probe:Show(false)
+	track_probe:Show(false)
+	local cx, tx = cap_probe:GetWndPos().x, track_probe:GetWndPos().x
+	local tw = track_probe:GetWidth()
+
+	local txml = CScriptXmlInit()
+	txml:ParseFile("ui_mm_opt_touch.xml")
+	local function at(wnd, x, y, w)
+		wnd:SetWndPos(vector2():set(x, y))
+		if w ~= nil then
+			wnd:SetWndSize(vector2():set(w, wnd:GetHeight()))
+		end
+		return wnd
+	end
+	local y1 = bottom + 8
+	-- Цвет подписи -- как у подписей самой вкладки («Тип рендера»): у ТЧ, ЧН и ЗП он разный (22.10).
+	local cap_color = cap_probe:GetTextColor()
+	local cap_scale = at(txml:InitStatic("video_mobile:cap_render_scale", self), cx, y1 - 4) -- в две строки, если не входит
+	cap_scale:TextControl():SetTextColor(cap_color)
+	-- Бегунок встаёт по ширине ползунка (CUITrackBar::SetWndSize): 100 % -- его правый край, до поля 6 (22.10).
+	local track = at(txml:InitTrackBar("video_mobile:track_render_scale", self), tx, y1 + 4, tw - 62)
+	handler:Register(track, "track_render_scale")
+	local box = ui_touch_numbox.add(self, txml, "video_mobile:edit_render_scale", track, "vid_render_scale", 1, 100, 0)
+	at(box.edit, tx + tw - 56, y1 + 1)
+	ui_touch_numbox.hook(handler, box, "edit_render_scale")
+	self.mobile_numboxes = { box }
+	video_tab = self
+
+	local y2 = y1 + 30
+	at(txml:InitStatic("video_mobile:cap_fps_cap", self), cx, y2):TextControl():SetTextColor(cap_color)
+	local check = at(txml:InitCheck("video_mobile:check_fps_cap", self), tx, y2 + 1)
+	local edit = at(txml:InitEditBox("video_mobile:edit_fps_cap", self), tx + check:GetWidth() + 10, y2 + 1)
+	local function refresh()
+		local on = get_console():get_integer("rs_fps_cap") == 1
+		check:SetCheck(on)
+		edit:Enable(on)
+		edit:SetText(tostring(get_console():get_integer("rs_fps_cap_value")))
+	end
+	refresh()
+	handler:Register(check, "check_fps_cap")
+	handler:AddCallback("check_fps_cap", ui_events.CHECK_BUTTON_SET, function()
+		get_console():execute("rs_fps_cap 1")
+		refresh()
+	end, handler)
+	handler:AddCallback("check_fps_cap", ui_events.CHECK_BUTTON_RESET, function()
+		get_console():execute("rs_fps_cap 0")
+		refresh()
+	end, handler)
+	handler:Register(edit, "edit_fps_cap")
+	handler:AddCallback("edit_fps_cap", ui_events.EDIT_TEXT_COMMIT, function()
+		local v = tonumber(edit:GetText())
+		if v ~= nil then
+			v = math.floor(v + 0.5)
+			if v < 5 then v = 5 elseif v > 500 then v = 500 end
+			get_console():execute("rs_fps_cap_value " .. v)
+		end
+		refresh()
+	end, handler)
+end
+
+-- Опции > Видео > Расширенные (24.10): «Тень от травы» (r__grass_shadow) -- только там, где есть тени солнца
+-- (с «Полного динамического освещения», id рендера >= 2), и «Туман» (r__fog) -- у любого рендера. В Тени Чернобыля
+-- «Тени от травы» уже есть в самой игре (r2_sun_details -- второе имя r__grass_shadow): своей строки не добавляем,
+-- а её условие «только r2» (id == 2) расширяем на все рендеры с тенями солнца.
+function add_video_adv_rows(self, xml, handler, ns)
+	if self.scroll_v == nil then
+		return
+	end
+	local soc = is_shadow_of_chernobyl ~= nil and is_shadow_of_chernobyl()
+	local function sun_only(ctrl, id)
+		ctrl:Enable(id >= 2)
+	end
+	if handler.m_preconditions ~= nil and ns ~= nil and ns.only_2_mode ~= nil then
+		for ctl, f in pairs(handler.m_preconditions) do
+			if f == ns.only_2_mode then
+				handler.m_preconditions[ctl] = sun_only
+			end
+		end
+	end
+	-- Подписи -- цветом подписей вкладки: у ТЧ свой (как «Тип рендера»), у ЧН -- как в разметке.
+	local color = soc and GetARGB(255, 215, 195, 170) or nil
+	local txml = CScriptXmlInit()
+	txml:ParseFile("ui_mm_opt_touch.xml")
+	local rows = {}
+	if not soc then
+		table.insert(rows, { "grass", sun_only })
+	end
+	table.insert(rows, { "fog", nil })
+	for _, r in ipairs(rows) do
+		local st = xml:InitStatic("video_adv:templ_item", self.scroll_v)
+		local cap = txml:InitStatic("video_adv_mobile:cap_" .. r[1], st)
+		if color ~= nil then
+			cap:TextControl():SetTextColor(color)
+		end
+		local check = txml:InitCheck("video_adv_mobile:check_" .. r[1], st)
+		if r[2] ~= nil and handler.m_preconditions ~= nil then
+			handler.m_preconditions[check] = r[2]
+		end
+	end
+end
+
+-- Число у ползунка «Разрешения рендеринга» следит за ним (из Update окна опций).
+function sync_video_rows(window)
+	if window ~= nil and window.mobile_numboxes ~= nil then
+		for _, b in ipairs(window.mobile_numboxes) do
+			b.sync()
+		end
+	end
+	if gameplay_numboxes ~= nil then
+		for _, b in ipairs(gameplay_numboxes) do
+			b.sync()
+		end
+	end
+end
+
+function update(handler)
+	sync_video_rows(video_tab)
+	if not handler.mods_pending or handler.mods_check == nil then
+		return
+	end
+	handler.mods_wait = (handler.mods_wait or 0) + 1
+	if handler.mods_wait < 30 then
+		return
+	end
+	handler.mods_wait = 0
+	if has_access() then
+		handler.mods_pending = false
+		console():execute("mods_enabled 1")
+		handler.mods_check:SetCheck(true)
+		show_message(handler, "ui_mm_mods_restart", "info")
+	end
+end

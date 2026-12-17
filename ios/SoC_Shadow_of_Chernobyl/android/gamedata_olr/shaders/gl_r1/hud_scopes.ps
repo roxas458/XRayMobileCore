@@ -1,0 +1,25 @@
+#include "common.h"
+
+// Oblivion Lost Remake: оптический прицел с хроматической аберрацией (r1/hud_scopes.ps мода).
+// Входы -- экранные вершины r1_tl.vs. c_screen.y мода (отношение высоты к ширине) берётся из screen_res.
+uniform highp float4	screen_res;	// x-Width,y-Height, zw - 1/resolution
+
+layout(location = TEXCOORD0)	in vec4	r1_v_TEXCOORD0;
+layout(location = COLOR0)	in vec4	r1_v_COLOR0;
+layout(location = FOG)		in vec4	r1_v_FOG;
+out vec4 SV_Target;
+void main()
+{
+	const float TAR = 1920.0 / 1080.0;	// texture aspect ratio
+	float2	tc	= r1_v_TEXCOORD0.xy;
+	float	x	= 1.0 / ((screen_res.y / screen_res.x) * TAR);
+	tc.x		= tc.x * x + 0.5 * (1.0 - x);
+
+	float	amount		= 0.0095;
+	float2	offset_fringe	= distance(float2(0.5, 0.5), tc) * float2(amount, amount);
+	float4	col		= tex2D(s_base, tc);
+	col.r		= tex2D(s_base, tc + offset_fringe).r;
+	col.b		= tex2D(s_base, tc - offset_fringe).b;
+
+	SV_Target = r1_ps_final(r1_v_COLOR0 * col, r1_v_FOG.x);
+}

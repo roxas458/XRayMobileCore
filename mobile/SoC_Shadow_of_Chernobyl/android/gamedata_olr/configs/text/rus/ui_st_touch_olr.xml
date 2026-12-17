@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="windows-1251" ?>
+<!-- Хранится в UTF-8, при заливке перекодируется. -->
+<string_table>
+	<string id="ui_touch_btn_olr_horn">
+		<text>Гудок</text>
+	</string>
+	<string id="ui_touch_btn_olr_refuel">
+		<text>Заправить</text>
+	</string>
+	<string id="ui_touch_btn_olr_battery">
+		<text>Аккумулятор</text>
+	</string>
+	<string id="ui_touch_btn_olr_push">
+		<text>Толкнуть</text>
+	</string>
+	<string id="ui_touch_btn_olr_extinguish">
+		<text>Потушить</text>
+	</string>
+	<string id="ui_touch_btn_olr_hand">
+		<text>В руки</text>
+	</string>
+</string_table>

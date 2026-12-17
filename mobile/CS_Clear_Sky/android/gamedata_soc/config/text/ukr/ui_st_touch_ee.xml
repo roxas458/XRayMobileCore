@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- Тексты предметов и заданий из S.T.A.L.K.E.R. Shadow of Chornobyl Enhanced Edition: подписи, которых в оригинале нет
+     (гитара, гармошка, рация -- config/mod_*_ee.ltx ссылаются на них), и исправленные описания. -->
+<string_table>
+	<string id="st_guitar_name">
+		<text>Гітара</text>
+	</string>
+	<string id="st_guitar_descr">
+		<text>Пагаварі хоть ти са мной, гітара сєміструнная!</text>
+	</string>
+	<string id="st_hand_radio_name">
+		<text>Рація</text>
+	</string>
+	<string id="st_hand_radio_descr">
+		<text>Ручна радіостанція</text>
+	</string>
+	<string id="st_harmonica_name">
+		<text>Губна гармошка</text>
+	</string>
+	<string id="st_harmonica_descr">
+		<text>Для шанувальників блюзу та тюремної романтики</text>
+	</string>
+	<string id="st_dynamite">
+		<text>Динаміт</text>
+	</string>
+	<string id="af-dummy-dummy">
+		<text>«Порожнявка»</text>
+	</string>
+	<string id="ecolog_find_item_1_descr">
+		<text>Принести із підземної лабораторії X-16 незвичайний комбінезон</text>
+	</string>
+	<string id="energy_drink_name">
+		<text>Енергетичний напій «NON STOP»</text>
+	</string>
+	<string id="energy_drink_short_name">
+		<text>Енергетичний напій «NON STOP»</text>
+	</string>
+	<string id="freedom_defend_lager_1_descr">
+		<text>Допоможіть відбити атаку найманців на табір сталкерів на армійських складах.</text>
+	</string>
+</string_table>

@@ -1,0 +1,474 @@
+# Строки порта на 7 языков -> android/gamedata/configs/text/<код>/ui_st_touch.xml
+# Таблица ниже -- источник; xml-файлы из неё генерируются, руками не правятся.
+# Порядок в каждой строке: id, затем rus, eng, fra, ger, ita, spa, ukr; None --
+# строки на этом языке не пишем.
+#
+#   python3 android/tools/gen_port_strings.py android/gamedata/configs/text
+import os, sys
+
+LANGS = ["rus", "eng", "fra", "ger", "ita", "spa", "ukr"]
+ENC = {"rus": "windows-1251", "ukr": "windows-1251"}  # остальные -- windows-1252
+
+S = [
+('ui_mm_touch_options', 'Опции мобильного управления', 'Mobile controls options', 'Options des commandes mobiles', 'Optionen der mobilen Steuerung', 'Opzioni dei controlli mobili', 'Opciones de control móvil', 'Опції мобільного керування'),
+('ui_st_carbody_exit', 'Выход', 'Exit', 'Quitter', 'Verlassen', 'Esci', 'Salir', 'Вихід'),
+('ui_mm_aim_autofire', 'Автоогонь', 'Auto fire', 'Tir automatique', 'Automatisches Feuer', 'Fuoco automatico', 'Disparo automático', 'Автовогонь'),
+('ui_mm_aim_no_recoil', 'Без отдачи', 'No recoil', 'Sans recul', 'Kein Rückstoß', 'Senza rinculo', 'Sin retroceso', 'Без віддачі'),
+('ui_mm_aim_crows', 'Автоприцеливание на ворон', 'Aim assist on crows', 'Visée assistée sur les corbeaux', 'Zielhilfe bei Krähen', 'Mira assistita sui corvi', 'Asistencia de puntería en cuervos', 'Автоприцілювання на ворон'),
+('ui_mm_cursor_mode_touch', 'Стандартный режим (Касание)', 'Standard mode (Touch)', 'Mode standard (toucher)', 'Standardmodus (Berührung)', 'Modalità standard (tocco)', 'Modo estándar (toque)', 'Стандартний режим (дотик)'),
+('ui_mm_cursor_mode_touchpad', 'Режим тачпада', 'Touchpad mode', 'Mode pavé tactile', 'Touchpad-Modus', 'Modalità touchpad', 'Modo panel táctil', 'Режим тачпада'),
+('ui_mm_render_scale', 'Разрешение рендеринга', 'Render resolution', 'Résolution de rendu', 'Renderauflösung', 'Risoluzione di rendering', 'Resolución de renderizado', 'Роздільність рендерингу'),
+('ui_mm_fps_cap', 'Ограничение FPS', 'FPS limit', 'Limite de FPS', 'FPS-Begrenzung', 'Limite FPS', 'Límite de FPS', 'Обмеження FPS'),
+('ui_mm_keyboard_options', 'Опции клавиатуры', 'Keyboard options', 'Options du clavier', 'Tastaturoptionen', 'Opzioni della tastiera', 'Opciones del teclado', 'Опції клавіатури'),
+('ui_mm_touch_setup', 'Мобильное управление', 'Mobile controls', 'Commandes mobiles', 'Mobile Steuerung', 'Controlli mobili', 'Control móvil', 'Мобільне керування'),
+('ui_mm_touch_layout', 'Сенсорное управление', 'Touch controls', 'Commandes tactiles', 'Touch-Steuerung', 'Controlli touch', 'Controles táctiles', 'Сенсорне керування'),
+('ui_touch_editor_caption', 'Сенсорное управление', 'Touch controls', 'Commandes tactiles', 'Touch-Steuerung', 'Controlli touch', 'Controles táctiles', 'Сенсорне керування'),
+('ui_touch_editor_hint', 'Коснитесь кнопки, чтобы выбрать её, и перетащите, чтобы передвинуть', 'Tap a button to select it, drag it to move', 'Touchez un bouton pour le sélectionner, faites-le glisser pour le déplacer', 'Tippen Sie auf eine Taste, um sie auszuwählen, und ziehen Sie sie, um sie zu verschieben', 'Tocca un pulsante per selezionarlo, trascinalo per spostarlo', 'Toca un botón para seleccionarlo y arrástralo para moverlo', 'Торкніться кнопки, щоб вибрати її, і перетягніть, щоб пересунути'),
+('ui_touch_editor_hint_selected', 'Кнопка выбрана: перетащите её или настройте ползунками', 'Button selected: drag it or adjust with the sliders', 'Bouton sélectionné : faites-le glisser ou réglez-le avec les curseurs', 'Taste ausgewählt: ziehen oder mit den Schiebereglern einstellen', 'Pulsante selezionato: trascinalo o regolalo con i cursori', 'Botón seleccionado: arrástralo o ajústalo con los controles deslizantes', 'Кнопку вибрано: перетягніть її або налаштуйте повзунками'),
+('ui_touch_editor_size', 'Размер кнопки', 'Button size', 'Taille du bouton', 'Tastengröße', 'Dimensione del pulsante', 'Tamaño del botón', 'Розмір кнопки'),
+('ui_touch_editor_alpha', 'Прозрачность кнопки', 'Button opacity', 'Opacité du bouton', 'Deckkraft der Taste', 'Opacità del pulsante', 'Opacidad del botón', 'Прозорість кнопки'),
+('ui_touch_editor_alpha_all', 'Прозрачность всех кнопок', 'All buttons opacity', 'Opacité de tous les boutons', 'Deckkraft aller Tasten', 'Opacità di tutti i pulsanti', 'Opacidad de todos los botones', 'Прозорість усіх кнопок'),
+('ui_touch_editor_reset', 'Сбросить', 'Reset', 'Réinitialiser', 'Zurücksetzen', 'Ripristina', 'Restablecer', 'Скинути'),
+('ui_touch_editor_save', 'Сохранить', 'Save', 'Enregistrer', 'Speichern', 'Salva', 'Guardar', 'Зберегти'),
+('ui_touch_editor_saved', 'Раскладка сохранена', 'Layout saved', 'Disposition enregistrée', 'Layout gespeichert', 'Disposizione salvata', 'Disposición guardada', 'Розкладку збережено'),
+('ui_touch_editor_unsaved', 'Изменения не сохранены. Выйти без сохранения?', 'Changes are not saved. Exit without saving?', 'Les modifications ne sont pas enregistrées. Quitter sans enregistrer ?', 'Die Änderungen sind nicht gespeichert. Ohne Speichern beenden?', 'Le modifiche non sono salvate. Uscire senza salvare?', 'Los cambios no se han guardado. ¿Salir sin guardar?', 'Зміни не збережено. Вийти без збереження?'),
+('ui_touch_editor_add', 'Добавить кнопки', 'Add buttons', 'Ajouter des boutons', 'Tasten hinzufügen', 'Aggiungi pulsanti', 'Añadir botones', 'Додати кнопки'),
+('ui_touch_editor_delete', 'Удалить', 'Delete', 'Supprimer', 'Löschen', 'Elimina', 'Eliminar', 'Видалити'),
+('ui_touch_editor_stick', 'Показывать джойстик только при нажатии', 'Show the joystick only while touched', 'Afficher le joystick uniquement au toucher', 'Joystick nur bei Berührung anzeigen', 'Mostra il joystick solo al tocco', 'Mostrar el joystick solo al tocar', 'Показувати джойстик лише під час натискання'),
+('ui_touch_editor_hint_stick', 'Джойстик: размер и прозрачность настраиваются ползунками', 'Joystick: size and opacity are set with the sliders', 'Joystick : taille et opacité se règlent avec les curseurs', 'Joystick: Größe und Deckkraft mit den Schiebereglern einstellen', 'Joystick: dimensione e opacità si regolano con i cursori', 'Joystick: el tamaño y la opacidad se ajustan con los controles deslizantes', 'Джойстик: розмір і прозорість налаштовуються повзунками'),
+('ui_touch_editor_reset_ask', 'Сбросить расположение кнопок к стандартному?', 'Reset the button layout to default?', 'Rétablir la disposition des boutons par défaut ?', 'Tastenlayout auf Standard zurücksetzen?', 'Ripristinare la disposizione predefinita dei pulsanti?', '¿Restablecer la disposición predeterminada de los botones?', 'Скинути розташування кнопок до стандартного?'),
+('ui_touch_editor_done', 'Готово', 'Done', 'Terminé', 'Fertig', 'Fatto', 'Listo', 'Готово'),
+('ui_mm_aim_assist', 'Помощь в прицеливании', 'Aim assist', 'Aide à la visée', 'Zielhilfe', 'Assistenza alla mira', 'Asistencia de apuntado', 'Допомога в прицілюванні'),
+('st_aim_assist_off', 'Отключено', 'Off', 'Désactivée', 'Aus', 'Disattivata', 'Desactivada', 'Вимкнено'),
+('st_aim_assist_weak', 'Слабая помощь', 'Weak', 'Faible', 'Schwach', 'Debole', 'Débil', 'Слабка допомога'),
+('st_aim_assist_medium', 'Средняя помощь', 'Medium', 'Moyenne', 'Mittel', 'Media', 'Media', 'Середня допомога'),
+('st_aim_assist_strong', 'Сильная помощь', 'Strong', 'Forte', 'Stark', 'Forte', 'Fuerte', 'Сильна допомога'),
+('ui_mm_show_fps', 'Счётчик FPS', 'FPS counter', 'Compteur FPS', 'FPS-Anzeige', 'Contatore FPS', 'Contador de FPS', 'Лічильник FPS'),
+('st_game_world', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World'),
+('ui_mm_mods', 'Моды', 'Mods', 'Mods', 'Mods', 'Mod', 'Mods', 'Моди'),
+('ui_mm_mods_access', 'Моды ставятся как на ПК: в памяти устройства папка «STALKER Clear Sky», в ней gamedata и другие папки игры. Для этого игре нужен доступ ко всем файлам -- разрешите его на следующем экране. Моды включатся после перезапуска игры.', 'Mods are installed like on a PC: a "STALKER Clear Sky" folder in the device storage with gamedata and other game folders inside. The game needs access to all files for that -- allow it on the next screen. Mods take effect after the game is restarted.', 'Les mods s\'installent comme sur PC : un dossier "STALKER Clear Sky" dans la mémoire de l\'appareil, avec gamedata et les autres dossiers du jeu. Pour cela, le jeu doit accéder à tous les fichiers -- autorisez-le sur l\'écran suivant. Les mods seront activés après le redémarrage du jeu.', 'Mods werden wie am PC installiert: ein Ordner "STALKER Clear Sky" im Gerätespeicher, darin gamedata und die anderen Spielordner. Dafür braucht das Spiel Zugriff auf alle Dateien -- erlauben Sie ihn auf dem nächsten Bildschirm. Die Mods sind nach einem Neustart des Spiels aktiv.', 'Le mod si installano come su PC: una cartella "STALKER Clear Sky" nella memoria del dispositivo, con gamedata e le altre cartelle del gioco. Per questo il gioco ha bisogno dell\'accesso a tutti i file -- consentilo nella schermata successiva. Le mod si attiveranno dopo il riavvio del gioco.', 'Los mods se instalan como en PC: una carpeta "STALKER Clear Sky" en la memoria del dispositivo, con gamedata y las demás carpetas del juego. Para ello el juego necesita acceso a todos los archivos -- permítelo en la siguiente pantalla. Los mods se activarán al reiniciar el juego.', "Моди встановлюються як на ПК: у пам'яті пристрою тека «STALKER Clear Sky», у ній gamedata та інші теки гри. Для цього грі потрібен доступ до всіх файлів -- дозвольте його на наступному екрані. Моди ввімкнуться після перезапуску гри."),
+('ui_mm_mods_restart', 'Моды включены. Требуется перезапуск игры для применения.', 'Mods are on. Restart the game to apply.', 'Mods activés. Redémarrez le jeu pour appliquer.', 'Mods aktiviert. Starten Sie das Spiel neu, um sie anzuwenden.', 'Mod attivate. Riavvia il gioco per applicare.', 'Mods activados. Reinicia el juego para aplicar.', 'Моди ввімкнено. Потрібен перезапуск гри для застосування.'),
+('ui_mm_mods_off', 'Моды выключены. Требуется перезапуск игры для применения.', 'Mods are off. Restart the game to apply.', 'Mods désactivés. Redémarrez le jeu pour appliquer.', 'Mods deaktiviert. Starten Sie das Spiel neu, um dies anzuwenden.', 'Mod disattivate. Riavvia il gioco per applicare.', 'Mods desactivados. Reinicia el juego para aplicar.', 'Моди вимкнено. Потрібен перезапуск гри для застосування.'),
+# Названия модов -- решение пользователя: «Повелитель Зоны» по-русски в русской
+# и украинской версиях, иначе по-английски; Faction Commander -- везде по-английски.
+('ui_mm_god', 'Повелитель Зоны', 'Lord of the Zone', 'Lord of the Zone', 'Lord of the Zone', 'Lord of the Zone', 'Lord of the Zone', 'Повелитель Зоны'),
+# Выход -- из игры, а не «в Windows»: порт мобильный (решение пользователя 28.09).
+('ui_mm_quit2windows', 'Выйти из игры', 'Quit game', 'Quitter le jeu', 'Spiel beenden', 'Esci dal gioco', 'Salir del juego', 'Вийти з гри'),
+('ui_mm_quit_windows_message', 'Вы действительно хотите выйти из игры?', 'Are you sure you want to quit the game?', 'Voulez-vous vraiment quitter le jeu ?', 'Möchten Sie das Spiel wirklich beenden?', 'Vuoi davvero uscire dal gioco?', '¿Seguro que quieres salir del juego?', 'Ви дійсно хочете вийти з гри?'),
+('ui_mm_fc', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander'),
+('ui_st_quick_slot_1', 'быстрый слот 1', 'quick slot 1', 'emplacement rapide 1', 'Schnellplatz 1', 'slot rapido 1', 'ranura rápida 1', 'швидкий слот 1'),
+('ui_st_quick_slot_2', 'быстрый слот 2', 'quick slot 2', 'emplacement rapide 2', 'Schnellplatz 2', 'slot rapido 2', 'ranura rápida 2', 'швидкий слот 2'),
+('ui_st_quick_slot_3', 'быстрый слот 3', 'quick slot 3', 'emplacement rapide 3', 'Schnellplatz 3', 'slot rapido 3', 'ranura rápida 3', 'швидкий слот 3'),
+('ui_st_quick_slot_4', 'быстрый слот 4', 'quick slot 4', 'emplacement rapide 4', 'Schnellplatz 4', 'slot rapido 4', 'ranura rápida 4', 'швидкий слот 4'),
+('ui_st_item_info', 'информация', 'information', 'informations', 'Information', 'informazioni', 'información', 'інформація'),
+('ui_mm_touch_aim_latch', 'Фиксация прицеливания', 'Toggle aiming', 'Visée maintenue', 'Zielen einrasten', 'Mira bloccata', 'Fijar apuntado', 'Фіксація прицілювання'),
+('ui_mm_touch_throw_latch', 'Фиксация замаха при броске', 'Toggle throw wind-up', 'Élan de lancer maintenu', 'Wurf-Ausholen einrasten', 'Caricamento del lancio bloccato', 'Fijar impulso de lanzamiento', 'Фіксація замаху під час кидка'),
+('ui_mm_touch_msg_at_map', 'Расположение ленты сообщений около миникарты', 'Message feed next to the minimap', 'Flux de messages près de la minicarte', 'Nachrichtenfeed neben der Minikarte', 'Elenco messaggi vicino alla minimappa', 'Lista de mensajes junto al minimapa', 'Розташування стрічки повідомлень біля мінікарти'),
+('ui_touch_btn_custom', 'Своя клавиша', 'Custom key', 'Touche perso', 'Eigene Taste', 'Tasto personale', 'Tecla propia', 'Своя клавіша'),
+('ui_touch_editor_key', 'Выбрать клавишу', 'Select key', 'Choisir la touche', 'Taste wählen', 'Seleziona tasto', 'Elegir tecla', 'Вибрати клавішу'),
+('ui_mm_touch_sens', 'Чувствительность', 'Sensitivity', 'Sensibilité', 'Empfindlichkeit', 'Sensibilità', 'Sensibilidad', 'Чутливість'),
+('ui_touch_btn_artefact', 'Артефакт', 'Artefact', 'Artefact', 'Artefakt', 'Artefatto', 'Artefacto', 'Артефакт'),
+('ui_touch_btn_pause', 'Пауза', 'Pause', 'Pause', 'Pause', 'Pausa', 'Pausa', 'Пауза'),
+('ui_touch_btn_exit', 'Выход', 'Exit', 'Quitter', 'Beenden', 'Esci', 'Salir', 'Вихід'),
+('ui_touch_btn_console', 'Консоль', 'Console', 'Console', 'Konsole', 'Console', 'Consola', 'Консоль'),
+('ui_touch_btn_load', 'Загрузить игру', 'Load game', 'Charger', 'Spiel laden', 'Carica partita', 'Cargar partida', 'Завантажити гру'),
+('ui_touch_btn_view1', 'Вид от 1-го лица', 'First person', 'Vue 1re personne', 'Ego-Ansicht', 'Prima persona', 'Primera persona', 'Вигляд від 1-ї особи'),
+('ui_touch_btn_view2', 'Вид от 2-го лица', 'Second person', 'Vue 2e personne', '2.-Person-Ansicht', 'Seconda persona', 'Segunda persona', 'Вигляд від 2-ї особи'),
+('ui_touch_btn_view3', 'Вид от 3-го лица', 'Third person', 'Vue 3e personne', '3.-Person-Ansicht', 'Terza persona', 'Tercera persona', 'Вигляд від 3-ї особи'),
+('ui_mm_hud_up', 'Расположение интерфейса (здоровье, патроны и т.д.) в правом верхнем углу', 'Position of the interface (health, ammo, etc.) in the top right corner', "Position de l'interface (santé, munitions, etc.) dans le coin supérieur droit", 'Position der Oberfläche (Gesundheit, Munition usw.) in der oberen rechten Ecke', "Posizione dell'interfaccia (salute, munizioni, ecc.) nell'angolo in alto a destra", 'Posición de la interfaz (salud, munición, etc.) en la esquina superior derecha', "Розташування інтерфейсу (здоров'я, патрони тощо) у правому верхньому куті"),
+('ui_mm_autosave', 'Автосохранение (5 мин)', 'Autosave (5 min)', 'Sauvegarde auto (5 min)', 'Autospeichern (5 Min.)', 'Salvataggio auto (5 min)', 'Autoguardado (5 min)', 'Автозбереження (5 хв)'),
+('ui_touch_editor_fire_auto', 'Автоматический огонь из оружия, где нет автоматического режима', 'Auto-fire on weapons without an automatic mode', 'Tir automatique sur les armes sans mode automatique', 'Automatisches Feuer bei Waffen ohne Automatikmodus', 'Fuoco automatico sulle armi senza modalità automatica', 'Disparo automático en armas sin modo automático', 'Автоматичний вогонь на зброї без автоматичного режиму'),
+('ui_mm_text_big', 'Увеличенный размер текста', 'Larger text size', 'Texte agrandi', 'Größere Textgröße', 'Testo ingrandito', 'Texto más grande', 'Збільшений розмір тексту'),
+# Опции > Игра: языки и «Обновления».
+# Мобильные рендеры (Vulkan): названия утверждены пользователем 23.09 -- как на
+# ПК, но вместо DX10/DX11 -- версии v1/v2/v3.
+('renderer_vk_lite', 'Для слабых устройств', 'For Low-End Devices', 'Pour appareils peu puissants', 'Für leistungsschwache Geräte', 'Per dispositivi poco potenti', 'Para dispositivos de gama baja', 'Для слабких пристроїв'),
+('renderer_vk_lite2', 'Для очень слабых устройств', 'For Very Low-End Devices', 'Pour appareils très peu puissants', 'Für sehr leistungsschwache Geräte', 'Per dispositivi molto poco potenti', 'Para dispositivos de muy gama baja', 'Для дуже слабких пристроїв'),
+('renderer_vk_r1', 'Статическое освещение', 'Static Lighting', 'Éclairage statique', 'Statische Beleuchtung', 'Illuminazione statica', 'Iluminación estática', 'Статичне освітлення'),
+('renderer_vk_r2a', 'Объектное динамическое освещение', 'Objects Dynamic Lighting', 'Éclairage dynamique des objets', 'Dynamische Objektbeleuchtung', 'Illuminazione dinamica degli oggetti', 'Iluminación dinámica de objetos', "Об'єктне динамічне освітлення"),
+('renderer_vk', 'Полное динамическое освещение', 'Full Dynamic Lighting', 'Éclairage dynamique complet', 'Volle dynamische Beleuchtung', 'Illuminazione dinamica completa', 'Iluminación dinámica completa', 'Повне динамічне освітлення'),
+('renderer_vk3', 'Улучшенное полное динамическое освещение v1', 'Enhanced Full Dynamic Lighting v1', 'Éclairage dynamique complet amélioré v1', 'Verbesserte volle dynamische Beleuchtung v1', 'Illuminazione dinamica completa migliorata v1', 'Iluminación dinámica completa mejorada v1', 'Покращене повне динамічне освітлення v1'),
+('renderer_vk_r3', 'Улучшенное полное динамическое освещение v2', 'Enhanced Full Dynamic Lighting v2', 'Éclairage dynamique complet amélioré v2', 'Verbesserte volle dynamische Beleuchtung v2', 'Illuminazione dinamica completa migliorata v2', 'Iluminación dinámica completa mejorada v2', 'Покращене повне динамічне освітлення v2'),
+('renderer_vk_r4', 'Улучшенное полное динамическое освещение v3', 'Enhanced Full Dynamic Lighting v3', 'Éclairage dynamique complet amélioré v3', 'Verbesserte volle dynamische Beleuchtung v3', 'Illuminazione dinamica completa migliorata v3', 'Iluminación dinámica completa mejorada v3', 'Покращене повне динамічне освітлення v3'),
+('ui_mm_updates', 'Обновления', 'Updates', 'Mises à jour', 'Updates', 'Aggiornamenti', 'Actualizaciones', 'Оновлення'),
+('ui_mm_text_lang', 'Язык текста', 'Text language', 'Langue du texte', 'Textsprache', 'Lingua del testo', 'Idioma del texto', 'Мова тексту'),
+('ui_mm_voice_lang', 'Язык озвучки', 'Voice language', 'Langue des voix', 'Sprachausgabe', 'Lingua del doppiaggio', 'Idioma de las voces', 'Мова озвучення'),
+('ui_mm_lang_restart', 'Язык сменится после перезапуска игры.', 'The language will change after the game is restarted.', 'La langue changera après le redémarrage du jeu.', 'Die Sprache wird nach einem Neustart des Spiels geändert.', 'La lingua cambierà dopo il riavvio del gioco.', 'El idioma cambiará al reiniciar el juego.', 'Мова зміниться після перезапуску гри.'),
+('ui_lang_rus', 'Русский', 'Russian', 'Russe', 'Russisch', 'Russo', 'Ruso', 'Російська'),
+('ui_lang_eng', 'Английский', 'English', 'Anglais', 'Englisch', 'Inglese', 'Inglés', 'Англійська'),
+('ui_lang_fra', 'Французский', 'French', 'Français', 'Französisch', 'Francese', 'Francés', 'Французька'),
+('ui_lang_ger', 'Немецкий', 'German', 'Allemand', 'Deutsch', 'Tedesco', 'Alemán', 'Німецька'),
+('ui_lang_ita', 'Итальянский', 'Italian', 'Italien', 'Italienisch', 'Italiano', 'Italiano', 'Італійська'),
+('ui_lang_spa', 'Испанский', 'Spanish', 'Espagnol', 'Spanisch', 'Spagnolo', 'Español', 'Іспанська'),
+('ui_lang_ukr', 'Украинский', 'Ukrainian', 'Ukrainien', 'Ukrainisch', 'Ucraino', 'Ucraniano', 'Українська'),
+# Кнопки поля зрения «Повелителя Зоны»: у мода они только по-русски. Русский
+# (None) не пишем -- его строки остаются за модом.
+('ui_mm_fov', None, 'HUD field of view', 'Champ de vision du HUD', 'Sichtfeld des HUD', "Campo visivo dell'HUD", 'Campo de visión del HUD', 'Поле зору худа'),
+('ui_mm_fov_75', None, 'Set (FOV 75)', 'Régler (FOV 75)', 'Setzen (FOV 75)', 'Imposta (FOV 75)', 'Fijar (FOV 75)', 'Встановити (FOV 75)'),
+('ui_mm_fov_90', None, 'Set (FOV 90)', 'Régler (FOV 90)', 'Setzen (FOV 90)', 'Imposta (FOV 90)', 'Fijar (FOV 90)', 'Встановити (FOV 90)'),
+('ui_mm_fov_default', None, 'Default (FOV)', 'Par défaut (FOV)', 'Standard (FOV)', 'Predefinito (FOV)', 'Por defecto (FOV)', 'За замовчуванням'),
+# Сенсорные кнопки (xr_input_touch.cpp): подписи в редакторе и меню «Добавить кнопки».
+('ui_touch_add_title', 'Добавить кнопку', 'Add a button', 'Ajouter un bouton', 'Taste hinzufügen', 'Aggiungi un pulsante', 'Añadir un botón', 'Додати кнопку'),
+('ui_touch_btn_fire', 'ОГОНЬ', 'FIRE', 'FEU', 'FEUER', 'FUOCO', 'FUEGO', 'ВОГОНЬ'),
+('ui_touch_btn_jump', 'ПРЫЖОК', 'JUMP', 'SAUT', 'SPRINGEN', 'SALTO', 'SALTAR', 'СТРИБОК'),
+('ui_touch_btn_crouch', 'СЕСТЬ', 'CROUCH', "S'ACCROUPIR", 'DUCKEN', 'ABBASSATI', 'AGACHARSE', 'ПРИСІСТИ'),
+('ui_touch_btn_inventory', 'ИНВЕНТАРЬ', 'INVENTORY', 'INVENTAIRE', 'INVENTAR', 'INVENTARIO', 'INVENTARIO', 'ІНВЕНТАР'),
+('ui_touch_btn_lean_left', 'НАКЛОН ВЛЕВО', 'LEAN LEFT', 'PENCHER À GAUCHE', 'LINKS LEHNEN', 'SPORGITI A SINISTRA', 'ASOMARSE A LA IZQUIERDA', 'НАХИЛ ЛІВОРУЧ'),
+('ui_touch_btn_lean_right', 'НАКЛОН ВПРАВО', 'LEAN RIGHT', 'PENCHER À DROITE', 'RECHTS LEHNEN', 'SPORGITI A DESTRA', 'ASOMARSE A LA DERECHA', 'НАХИЛ ПРАВОРУЧ'),
+('ui_touch_btn_aim', 'ПРИЦЕЛИВАНИЕ', 'AIM', 'VISER', 'ZIELEN', 'MIRA', 'APUNTAR', 'ПРИЦІЛЮВАННЯ'),
+('ui_touch_btn_gear', 'СНАРЯЖЕНИЕ', 'EQUIPMENT', 'ÉQUIPEMENT', 'AUSRÜSTUNG', 'EQUIPAGGIAMENTO', 'EQUIPO', 'СПОРЯДЖЕННЯ'),
+('ui_touch_btn_torch', 'ФОНАРИК', 'FLASHLIGHT', 'LAMPE', 'TASCHENLAMPE', 'TORCIA', 'LINTERNA', 'ЛІХТАРИК'),
+('ui_touch_btn_night_vision', 'ПНВ', 'NIGHT VISION', 'VISION NOCTURNE', 'NACHTSICHT', 'VISORE NOTTURNO', 'VISIÓN NOCTURNA', 'ПНБ'),
+('ui_touch_btn_ammo_type', 'СМЕНА ТИПА ПАТРОНОВ', 'AMMO TYPE', 'TYPE DE MUNITIONS', 'MUNITIONSTYP', 'TIPO DI MUNIZIONI', 'TIPO DE MUNICIÓN', 'ЗМІНА ТИПУ НАБОЇВ'),
+('ui_touch_btn_fire_mode', 'РЕЖИМ СТРЕЛЬБЫ', 'FIRE MODE', 'MODE DE TIR', 'FEUERMODUS', 'MODALITÀ DI FUOCO', 'MODO DE DISPARO', 'РЕЖИМ СТРІЛЬБИ'),
+('ui_touch_btn_launcher', 'ПОДСТВОЛЬНИК', 'GRENADE LAUNCHER', 'LANCE-GRENADES', 'GRANATWERFER', 'LANCIAGRANATE', 'LANZAGRANADAS', 'ПІДСТВОЛЬНИК'),
+('ui_touch_btn_drop', 'ВЫБРОСИТЬ', 'DROP', 'JETER', 'FALLEN LASSEN', 'GETTA', 'TIRAR', 'ВИКИНУТИ'),
+('ui_touch_btn_use', 'ИСПОЛЬЗОВАТЬ', 'USE', 'UTILISER', 'BENUTZEN', 'USA', 'USAR', 'ВИКОРИСТАТИ'),
+('ui_touch_btn_engine', 'ЗАВЕСТИ ДВИГАТЕЛЬ', 'START ENGINE', 'DÉMARRER LE MOTEUR', 'MOTOR STARTEN', 'AVVIA IL MOTORE', 'ARRANCAR EL MOTOR', 'ЗАВЕСТИ ДВИГУН'),
+('ui_touch_btn_gear_up', 'ПЕРЕДАЧА ВВЕРХ', 'GEAR UP', 'RAPPORT SUPÉRIEUR', 'HOCHSCHALTEN', 'MARCIA SU', 'SUBIR MARCHA', 'ПЕРЕДАЧА ВГОРУ'),
+('ui_touch_btn_gear_down', 'ПЕРЕДАЧА ВНИЗ', 'GEAR DOWN', 'RAPPORT INFÉRIEUR', 'RUNTERSCHALTEN', 'MARCIA GIÙ', 'BAJAR MARCHA', 'ПЕРЕДАЧА ВНИЗ'),
+('ui_touch_btn_camera', 'КАМЕРА', 'CAMERA', 'CAMÉRA', 'KAMERA', 'TELECAMERA', 'CÁMARA', 'КАМЕРА'),
+('ui_touch_btn_pda', 'КПК', 'PDA', 'PDA', 'PDA', 'PDA', 'PDA', 'КПК'),
+('ui_touch_btn_reload', 'Перезарядка', 'Reload', 'Recharger', 'Nachladen', 'Ricarica', 'Recargar', 'Перезаряджання'),
+('ui_touch_btn_tasks', 'Описание задания', 'Task description', 'Description de la tâche', 'Aufgabenbeschreibung', 'Descrizione della missione', 'Descripción de la tarea', 'Опис завдання'),
+('ui_touch_btn_next_slot', 'Оружие из следующего слота', 'Weapon from next slot', 'Arme du slot suivant', 'Waffe aus nächstem Slot', 'Arma dallo slot successivo', 'Arma del siguiente espacio', 'Зброя з наступного слота'),
+('ui_touch_btn_prev_slot', 'Оружие из предыдущего слота', 'Weapon from previous slot', 'Arme du slot précédent', 'Waffe aus vorherigem Slot', 'Arma dallo slot precedente', 'Arma del espacio anterior', 'Зброя з попереднього слота'),
+('ui_touch_btn_fire_mode_next', 'Режим стрельбы след.', 'Next fire mode', 'Mode de tir suivant', 'Nächster Feuermodus', 'Modalità di fuoco succ.', 'Siguiente modo de disparo', 'Наступний режим стрільби'),
+('ui_touch_btn_fire_mode_prev', 'Режим стрельбы пред.', 'Previous fire mode', 'Mode de tir précédent', 'Vorheriger Feuermodus', 'Modalità di fuoco prec.', 'Modo de disparo anterior', 'Попередній режим стрільби'),
+('ui_touch_btn_screenshot', 'Скриншот', 'Screenshot', "Capture d'écran", 'Screenshot', 'Screenshot', 'Captura de pantalla', 'Знімок екрана'),
+('ui_touch_btn_quick_save', 'БЫСТРОЕ СОХРАНЕНИЕ', 'QUICK SAVE', 'SAUVEGARDE RAPIDE', 'SCHNELLSPEICHERN', 'SALVATAGGIO RAPIDO', 'GUARDADO RÁPIDO', 'ШВИДКЕ ЗБЕРЕЖЕННЯ'),
+('ui_touch_btn_chat', 'ЧАТ', 'CHAT', 'CHAT', 'CHAT', 'CHAT', 'CHAT', 'ЧАТ'),
+('ui_touch_btn_chat_team', 'ЧАТ КОМАНДЫ', 'TEAM CHAT', "CHAT D'ÉQUIPE", 'TEAM-CHAT', 'CHAT DI SQUADRA', 'CHAT DE EQUIPO', 'ЧАТ КОМАНДИ'),
+('ui_touch_btn_buy', 'ПОКУПКА', 'BUY', 'ACHETER', 'KAUFEN', 'ACQUISTA', 'COMPRAR', 'КУПІВЛЯ'),
+('ui_st_net_fail_no_answer', 'Сервер не отвечает. Он выключен, переполнен или недоступен из вашей сети. Выберите другой сервер или обновите список.', 'The server does not respond. It is off, overloaded or unreachable from your network. Choose another server or refresh the list.', 'Le serveur ne répond pas. Il est éteint, surchargé ou inaccessible depuis votre réseau. Choisissez un autre serveur ou actualisez la liste.', 'Der Server antwortet nicht. Er ist aus, überlastet oder aus Ihrem Netz nicht erreichbar. Wählen Sie einen anderen Server oder aktualisieren Sie die Liste.', 'Il server non risponde. È spento, sovraccarico o non raggiungibile dalla tua rete. Scegli un altro server o aggiorna la lista.', 'El servidor no responde. Está apagado, sobrecargado o no es accesible desde tu red. Elige otro servidor o actualiza la lista.', 'Сервер не відповідає. Він вимкнений, перевантажений або недоступний з вашої мережі. Виберіть інший сервер або оновіть список.'),
+('ui_st_net_fail_version', 'На сервере другая версия игры, подключиться нельзя. Выберите сервер с версией 1.5.10.', 'The server runs another version of the game, you cannot join it. Choose a server with version 1.5.10.', 'Le serveur utilise une autre version du jeu, impossible de le rejoindre. Choisissez un serveur en version 1.5.10.', 'Auf dem Server läuft eine andere Spielversion, Beitritt nicht möglich. Wählen Sie einen Server mit Version 1.5.10.', 'Il server usa un’altra versione del gioco, non puoi collegarti. Scegli un server con la versione 1.5.10.', 'El servidor usa otra versión del juego, no puedes unirte. Elige un servidor con la versión 1.5.10.', 'На сервері інша версія гри, підключитися не можна. Виберіть сервер з версією 1.5.10.'),
+('ui_st_net_fail_files', 'Сервер проверил файлы игры и не пустил: у него другие файлы (моды или иная сборка). Выберите другой сервер.', 'The server checked the game files and refused: it has different files (mods or another build). Choose another server.', 'Le serveur a vérifié les fichiers du jeu et a refusé : ses fichiers sont différents (mods ou autre version). Choisissez un autre serveur.', 'Der Server hat die Spieldateien geprüft und abgelehnt: Er hat andere Dateien (Mods oder anderer Build). Wählen Sie einen anderen Server.', 'Il server ha controllato i file del gioco e ha rifiutato: ha file diversi (mod o altra build). Scegli un altro server.', 'El servidor revisó los archivos del juego y te rechazó: tiene otros archivos (mods u otra versión). Elige otro servidor.', 'Сервер перевірив файли гри й не пустив: у нього інші файли (моди або інша збірка). Виберіть інший сервер.'),
+('ui_st_net_fail_timeout', 'Сервер принял соединение, но не ответил на вход. Возможно, он перегружен или сменяет карту. Попробуйте ещё раз через минуту.', 'The server accepted the connection but did not answer the login. It may be overloaded or changing the map. Try again in a minute.', 'Le serveur a accepté la connexion mais n’a pas répondu à l’entrée. Il est peut-être surchargé ou change de carte. Réessayez dans une minute.', 'Der Server hat die Verbindung angenommen, aber auf die Anmeldung nicht geantwortet. Vielleicht ist er überlastet oder wechselt die Karte. Versuchen Sie es in einer Minute erneut.', 'Il server ha accettato la connessione ma non ha risposto all’accesso. Forse è sovraccarico o sta cambiando mappa. Riprova tra un minuto.', 'El servidor aceptó la conexión pero no respondió al acceso. Quizá esté sobrecargado o cambiando de mapa. Inténtalo de nuevo en un minuto.', 'Сервер прийняв з’єднання, але не відповів на вхід. Можливо, він перевантажений або змінює карту. Спробуйте ще раз за хвилину.'),
+('ui_st_net_fail_full', 'На сервере нет свободных мест. Попробуйте позже или выберите другой сервер.', 'The server is full. Try later or choose another server.', 'Le serveur est plein. Réessayez plus tard ou choisissez un autre serveur.', 'Der Server ist voll. Versuchen Sie es später oder wählen Sie einen anderen Server.', 'Il server è pieno. Riprova più tardi o scegli un altro server.', 'El servidor está lleno. Inténtalo más tarde o elige otro servidor.', 'На сервері немає вільних місць. Спробуйте пізніше або виберіть інший сервер.'),
+('ui_st_net_fail_password', 'Неверный пароль сервера. Уточните пароль у владельца сервера.', 'Wrong server password. Ask the server owner for the password.', 'Mot de passe du serveur incorrect. Demandez-le au propriétaire du serveur.', 'Falsches Serverpasswort. Fragen Sie den Serverbetreiber nach dem Passwort.', 'Password del server errata. Chiedila al proprietario del server.', 'Contraseña del servidor incorrecta. Pídela al dueño del servidor.', 'Неправильний пароль сервера. Уточніть пароль у власника сервера.'),
+('ui_st_net_fail_cdkey', 'Сервер не принял CD-ключ. Такие серверы требуют ключ от оригинальной игры; впишите его в поле «CD-key» или выберите другой сервер.', 'The server refused the CD key. Such servers need a key from the original game: enter it in the “CD-key” field or choose another server.', 'Le serveur a refusé la clé CD. Ces serveurs exigent une clé du jeu original : saisissez-la dans le champ « CD-key » ou choisissez un autre serveur.', 'Der Server hat den CD-Key abgelehnt. Solche Server verlangen einen Key des Originalspiels: Geben Sie ihn im Feld „CD-key“ ein oder wählen Sie einen anderen Server.', 'Il server ha rifiutato la chiave CD. Questi server richiedono una chiave del gioco originale: inseriscila nel campo «CD-key» o scegli un altro server.', 'El servidor rechazó la clave de CD. Estos servidores piden una clave del juego original: escríbela en el campo «CD-key» o elige otro servidor.', 'Сервер не прийняв CD-ключ. Такі сервери вимагають ключ від оригінальної гри: впишіть його в поле «CD-key» або виберіть інший сервер.'),
+('ui_st_net_fail_protocol', 'Сервер прислал данные, которые эта версия игры пока не понимает (сетевой протокол оригинальной игры отличается). Соединение прервано, чтобы игра не вылетела. Выберите другой сервер.', 'The server sent data this version of the game does not understand yet (the original game’s network protocol differs). The connection was closed so the game would not crash. Choose another server.', 'Le serveur a envoyé des données que cette version du jeu ne comprend pas encore (le protocole réseau du jeu original diffère). La connexion a été fermée pour éviter un plantage. Choisissez un autre serveur.', 'Der Server hat Daten gesendet, die diese Spielversion noch nicht versteht (das Netzwerkprotokoll des Originalspiels weicht ab). Die Verbindung wurde getrennt, damit das Spiel nicht abstürzt. Wählen Sie einen anderen Server.', 'Il server ha inviato dati che questa versione del gioco non capisce ancora (il protocollo di rete del gioco originale è diverso). La connessione è stata chiusa per evitare un crash. Scegli un altro server.', 'El servidor envió datos que esta versión del juego aún no entiende (el protocolo de red del juego original es distinto). Se cerró la conexión para que el juego no se cierre. Elige otro servidor.', 'Сервер надіслав дані, які ця версія гри поки не розуміє (мережевий протокол оригінальної гри відрізняється). З’єднання розірвано, щоб гра не вилетіла. Виберіть інший сервер.'),
+('ui_st_net_fail_generic', 'Не удалось подключиться к серверу. Проверьте интернет и выберите другой сервер.', 'Could not connect to the server. Check your internet connection and choose another server.', 'Impossible de se connecter au serveur. Vérifiez votre connexion Internet et choisissez un autre serveur.', 'Verbindung zum Server fehlgeschlagen. Prüfen Sie Ihre Internetverbindung und wählen Sie einen anderen Server.', 'Impossibile collegarsi al server. Controlla la connessione a Internet e scegli un altro server.', 'No se pudo conectar al servidor. Revisa tu conexión a internet y elige otro servidor.', 'Не вдалося підключитися до сервера. Перевірте інтернет і виберіть інший сервер.'),
+('ui_touch_btn_radio2', 'РАЦИЯ 2', 'RADIO 2', 'RADIO 2', 'FUNKGERÄT 2', 'RADIO 2', 'RADIO 2', 'РАЦІЯ 2'),
+('ui_touch_btn_vote_yes', 'ГОЛОСОВАТЬ ЗА', 'VOTE YES', 'VOTER POUR', 'DAFÜR STIMMEN', 'VOTA SÌ', 'VOTAR SÍ', 'ГОЛОСУВАТИ ЗА'),
+('ui_touch_btn_vote_no', 'ГОЛОСОВАТЬ ПРОТИВ', 'VOTE NO', 'VOTER CONTRE', 'DAGEGEN STIMMEN', 'VOTA NO', 'VOTAR NO', 'ГОЛОСУВАТИ ПРОТИ'),
+('ui_touch_btn_admin', 'АДМИН-МЕНЮ', 'ADMIN MENU', 'MENU ADMIN', 'ADMIN-MENÜ', 'MENU ADMIN', 'MENÚ DE ADMIN', 'АДМІН-МЕНЮ'),
+('ui_touch_btn_scores', 'ТАБЛИЦА ИГРОКОВ', 'SCOREBOARD', 'TABLEAU DES SCORES', 'PUNKTETABELLE', 'CLASSIFICA', 'PUNTUACIONES', 'ТАБЛИЦЯ ГРАВЦІВ'),
+('ui_touch_btn_skin', 'ВЫБОР ФОРМЫ', 'CHOOSE OUTFIT', 'CHOIX DE LA TENUE', 'OUTFIT WÄHLEN', 'SCELTA DELLA TUTA', 'ELEGIR TRAJE', 'ВИБІР ФОРМИ'),
+('ui_touch_btn_team', 'ВЫБОР КОМАНДЫ', 'CHOOSE TEAM', "CHOIX DE L'ÉQUIPE", 'TEAM WÄHLEN', 'SCELTA DELLA SQUADRA', 'ELEGIR EQUIPO', 'ВИБІР КОМАНДИ'),
+('ui_touch_btn_vote', 'ГОЛОСОВАНИЕ', 'VOTE', 'VOTE', 'ABSTIMMUNG', 'VOTAZIONE', 'VOTACIÓN', 'ГОЛОСУВАННЯ'),
+('ui_touch_btn_radio', 'РАЦИЯ', 'RADIO', 'RADIO', 'FUNKGERÄT', 'RADIO', 'RADIO', 'РАЦІЯ'),
+('ui_touch_btn_attack', 'ПРИКАЗ АТАКОВАТЬ', 'ORDER ATTACK', "ORDONNER L'ATTAQUE", 'ANGRIFF BEFEHLEN', "ORDINA L'ATTACCO", 'ORDENAR ATAQUE', 'НАКАЗ АТАКУВАТИ'),
+]
+
+# Названия кнопок -- с большой буквы, а не капсом (решение пользователя
+# 30.09); сокращения остаются заглавными.
+_ACRONYMS = {'ПНВ', 'КПК', 'PDA'}
+
+
+# --- Геймпад (по образцу Enhanced Edition): настройки, названия кнопок для подсказок, действия меню. ---
+# Порядок языков -- как выше: rus, eng, fra, ger, ita, spa, ukr.
+S += [
+('ui_mm_pad_options', 'Опции геймпада', 'Gamepad options', 'Options de la manette', 'Gamepad-Optionen', 'Opzioni del controller', 'Opciones del mando', 'Опції геймпада'),
+('ui_mm_pad_setup', 'Геймпад', 'Gamepad', 'Manette', 'Gamepad', 'Controller', 'Mando', 'Геймпад'),
+('ui_mm_pad_none', 'Геймпад не подключён', 'No gamepad connected', 'Aucune manette connectée', 'Kein Gamepad verbunden', 'Nessun controller collegato', 'No hay ningún mando conectado', 'Геймпад не підключено'),
+('ui_mm_pad_connected', 'Геймпад подключён', 'Gamepad connected', 'Manette connectée', 'Gamepad verbunden', 'Controller collegato', 'Mando conectado', 'Геймпад підключено'),
+('ui_mm_pad_icons', 'Значки кнопок', 'Button icons', 'Icônes des boutons', 'Tastensymbole', 'Icone dei pulsanti', 'Iconos de botones', 'Значки кнопок'),
+('st_pad_icons_auto', 'Как у геймпада', 'Match the gamepad', 'Selon la manette', 'Wie das Gamepad', 'Come il controller', 'Según el mando', 'Як у геймпада'),
+('st_pad_icons_xbox', 'Xbox', 'Xbox', 'Xbox', 'Xbox', 'Xbox', 'Xbox', 'Xbox'),
+('st_pad_icons_ps4', 'PlayStation 4', 'PlayStation 4', 'PlayStation 4', 'PlayStation 4', 'PlayStation 4', 'PlayStation 4', 'PlayStation 4'),
+('st_pad_icons_ps5', 'PlayStation 5', 'PlayStation 5', 'PlayStation 5', 'PlayStation 5', 'PlayStation 5', 'PlayStation 5', 'PlayStation 5'),
+('st_pad_icons_switch', 'Nintendo Switch', 'Nintendo Switch', 'Nintendo Switch', 'Nintendo Switch', 'Nintendo Switch', 'Nintendo Switch', 'Nintendo Switch'),
+('ui_mm_pad_preset', 'Раскладка', 'Layout', 'Disposition', 'Belegung', 'Schema', 'Esquema', 'Розкладка'),
+('st_pad_preset_classic', 'Классическая', 'Classic', 'Classique', 'Klassisch', 'Classico', 'Clásico', 'Класична'),
+('st_pad_preset_codlike', 'Как в CoD', 'Call of Duty style', 'Style Call of Duty', 'Call-of-Duty-Stil', 'Stile Call of Duty', 'Estilo Call of Duty', 'Як у CoD'),
+('ui_mm_pad_sens_x', 'Чувствительность по горизонтали', 'Horizontal sensitivity', 'Sensibilité horizontale', 'Horizontale Empfindlichkeit', 'Sensibilità orizzontale', 'Sensibilidad horizontal', 'Чутливість по горизонталі'),
+('ui_mm_pad_sens_y', 'Чувствительность по вертикали', 'Vertical sensitivity', 'Sensibilité verticale', 'Vertikale Empfindlichkeit', 'Sensibilità verticale', 'Sensibilidad vertical', 'Чутливість по вертикалі'),
+('ui_mm_pad_ads', 'При прицеливании', 'While aiming', 'En visant', 'Beim Zielen', 'Durante la mira', 'Al apuntar', 'Під час прицілювання'),
+('ui_mm_pad_scope', 'В оптическом прицеле', 'In a scope', 'Dans une lunette', 'Im Zielfernrohr', 'Nel mirino ottico', 'Con mira telescópica', 'В оптичному прицілі'),
+('ui_mm_pad_shoot', 'При стрельбе', 'While shooting', 'En tirant', 'Beim Schießen', 'Durante lo sparo', 'Al disparar', 'Під час стрільби'),
+('ui_mm_pad_invert', 'Инвертировать по вертикали', 'Invert vertical axis', 'Inverser l\'axe vertical', 'Vertikale Achse umkehren', 'Inverti asse verticale', 'Invertir eje vertical', 'Інвертувати по вертикалі'),
+('ui_mm_pad_binds', 'Назначение кнопок', 'Button mapping', 'Affectation des boutons', 'Tastenbelegung', 'Assegnazione pulsanti', 'Asignación de botones', 'Призначення кнопок'),
+('ui_mm_pad_scheme', 'Схема управления', 'Controls scheme', 'Schéma des commandes', 'Steuerungsschema', 'Schema dei comandi', 'Esquema de control', 'Схема керування'),
+('ui_mm_pad_press', 'Нажмите кнопку геймпада. Сочетание -- удерживая LB или LT', 'Press a gamepad button. For a combination, hold LB or LT', 'Appuyez sur un bouton de la manette. Pour une combinaison, maintenez LB ou LT', 'Drücken Sie eine Gamepad-Taste. Für eine Kombination LB oder LT halten', 'Premi un pulsante del controller. Per una combinazione tieni premuto LB o LT', 'Pulsa un botón del mando. Para una combinación, mantén LB o LT', 'Натисніть кнопку геймпада. Поєднання -- утримуючи LB або LT'),
+('ui_mm_pad_reset', 'По умолчанию', 'Default', 'Par défaut', 'Standard', 'Predefinito', 'Por defecto', 'За замовчуванням'),
+('ui_mm_pad_clear', 'Очистить', 'Clear', 'Effacer', 'Löschen', 'Cancella', 'Borrar', 'Очистити'),
+('ui_mm_pad_back', 'Назад', 'Back', 'Retour', 'Zurück', 'Indietro', 'Atrás', 'Назад'),
+('ui_mm_pad_primary', 'Основная', 'Primary', 'Principal', 'Primär', 'Principale', 'Principal', 'Основна'),
+('ui_mm_pad_secondary', 'Дополнительная', 'Secondary', 'Secondaire', 'Sekundär', 'Secondario', 'Secundario', 'Додаткова'),
+('ui_mm_pad_group_game', 'В игре', 'In game', 'En jeu', 'Im Spiel', 'In gioco', 'En el juego', 'У грі'),
+('ui_mm_pad_group_menu', 'В меню и КПК', 'In menus and PDA', 'Dans les menus et le PDA', 'In Menüs und PDA', 'Nei menu e nel PDA', 'En menús y PDA', 'У меню та КПК'),
+('ui_mm_pad_page_normal', 'Обычно', 'Default', 'Par défaut', 'Normal', 'Normale', 'Normal', 'Звичайно'),
+('ui_mm_pad_page_aiming', 'Удерживая прицеливание', 'While holding aim', 'En maintenant la visée', 'Bei gehaltenem Zielen', 'Tenendo premuta la mira', 'Manteniendo apuntar', 'Утримуючи прицілювання'),
+('ui_mm_pad_page_wheel', 'Удерживая LB', 'While holding LB', 'En maintenant LB', 'Bei gehaltenem LB', 'Tenendo premuto LB', 'Manteniendo LB', 'Утримуючи LB'),
+('ui_mm_pad_page_menu', 'В меню', 'In menus', 'Dans les menus', 'In Menüs', 'Nei menu', 'En menús', 'У меню'),
+('ui_mm_pad_move', 'Ходьба', 'Move', 'Déplacement', 'Bewegen', 'Movimento', 'Moverse', 'Ходьба'),
+('ui_mm_pad_look', 'Обзор', 'Look', 'Regard', 'Umsehen', 'Visuale', 'Mirar', 'Огляд'),
+('st_pad_act_wheel_menu', 'Колесо снаряжения (держать)', 'Equipment wheel (hold)', 'Roue d\'équipement (maintenir)', 'Ausrüstungsrad (halten)', 'Ruota equipaggiamento (tieni premuto)', 'Rueda de equipo (mantener)', 'Колесо спорядження (тримати)'),
+('st_pad_leg_select', 'Выбрать', 'Select', 'Sélectionner', 'Auswählen', 'Seleziona', 'Seleccionar', 'Вибрати'),
+('st_pad_leg_back', 'Назад', 'Back', 'Retour', 'Zurück', 'Indietro', 'Atrás', 'Назад'),
+('st_pad_leg_move', 'Перемещение', 'Navigate', 'Naviguer', 'Navigieren', 'Naviga', 'Navegar', 'Переміщення'),
+('st_pad_leg_use', 'Использовать', 'Use', 'Utiliser', 'Benutzen', 'Usa', 'Usar', 'Використати'),
+('st_pad_leg_actions', 'Действия', 'Actions', 'Actions', 'Aktionen', 'Azioni', 'Acciones', 'Дії'),
+('st_pad_leg_cursor', 'Курсор', 'Cursor', 'Curseur', 'Cursor', 'Cursore', 'Cursor', 'Курсор'),
+('st_pad_leg_tabs', 'Вкладки', 'Tabs', 'Onglets', 'Reiter', 'Schede', 'Pestañas', 'Вкладки'),
+('st_pad_leg_zoom', 'Масштаб', 'Zoom', 'Zoom', 'Zoom', 'Zoom', 'Zoom', 'Масштаб'),
+('st_pad_leg_answer', 'Ответить', 'Answer', 'Répondre', 'Antworten', 'Rispondi', 'Responder', 'Відповісти'),
+('st_pad_leg_trade', 'Торговля', 'Trade', 'Commerce', 'Handel', 'Commercio', 'Comerciar', 'Торгівля'),
+('st_pad_leg_exit', 'Выход', 'Exit', 'Quitter', 'Verlassen', 'Esci', 'Salir', 'Вихід'),
+('st_pad_leg_take_all', 'Забрать всё', 'Take all', 'Tout prendre', 'Alles nehmen', 'Prendi tutto', 'Coger todo', 'Забрати все'),
+('st_pad_leg_ok', 'ОК', 'OK', 'OK', 'OK', 'OK', 'Aceptar', 'ОК'),
+('st_pad_leg_cancel', 'Отмена', 'Cancel', 'Annuler', 'Abbrechen', 'Annulla', 'Cancelar', 'Скасувати'),
+('ui_mm_pad_hold_more', 'Держать: другие действия', 'Hold: more actions', 'Maintenir : autres actions', 'Halten: weitere Aktionen', 'Tieni premuto: altre azioni', 'Mantener: más acciones', 'Утримувати: інші дії'),
+('ui_mm_pad_strafe', 'Шаг в сторону', 'Strafe', 'Pas de côté', 'Seitwärts', 'Spostamento laterale', 'Paso lateral', 'Крок убік'),
+('ui_mm_pad_ui_scroll', 'Прокрутка', 'Scrolling', 'Défilement', 'Scrollen', 'Scorrimento', 'Desplazamiento', 'Прокрутка'),
+('st_pad_act_quick_use_1', 'Быстрый слот 1', 'Quick slot 1', 'Emplacement rapide 1', 'Schnellplatz 1', 'Slot rapido 1', 'Ranura rápida 1', 'Швидкий слот 1'),
+('st_pad_act_quick_use_2', 'Быстрый слот 2', 'Quick slot 2', 'Emplacement rapide 2', 'Schnellplatz 2', 'Slot rapido 2', 'Ranura rápida 2', 'Швидкий слот 2'),
+('st_pad_act_quick_use_3', 'Быстрый слот 3', 'Quick slot 3', 'Emplacement rapide 3', 'Schnellplatz 3', 'Slot rapido 3', 'Ranura rápida 3', 'Швидкий слот 3'),
+('st_pad_act_quick_use_4', 'Быстрый слот 4', 'Quick slot 4', 'Emplacement rapide 4', 'Schnellplatz 4', 'Slot rapido 4', 'Ranura rápida 4', 'Швидкий слот 4'),
+('ui_mm_pad_ui_move', 'Курсор и прокрутка', 'Cursor and scrolling', 'Curseur et défilement', 'Cursor und Scrollen', 'Cursore e scorrimento', 'Cursor y desplazamiento', 'Курсор і прокрутка'),
+('st_pad_act_ui_accept', 'Выбрать', 'Select', 'Sélectionner', 'Auswählen', 'Seleziona', 'Seleccionar', 'Вибрати'),
+('st_pad_act_ui_back', 'Назад', 'Back', 'Retour', 'Zurück', 'Indietro', 'Atrás', 'Назад'),
+('st_pad_act_ui_action_1', 'Действие с предметом', 'Item actions', 'Actions sur l\'objet', 'Gegenstandsaktionen', 'Azioni oggetto', 'Acciones del objeto', 'Дія з предметом'),
+('st_pad_act_ui_action_2', 'Дополнительное действие', 'Extra action', 'Action supplémentaire', 'Zusätzliche Aktion', 'Azione aggiuntiva', 'Acción adicional', 'Додаткова дія'),
+('st_pad_act_ui_tab_prev', 'Предыдущая вкладка', 'Previous tab', 'Onglet précédent', 'Vorheriger Reiter', 'Scheda precedente', 'Pestaña anterior', 'Попередня вкладка'),
+('st_pad_act_ui_tab_next', 'Следующая вкладка', 'Next tab', 'Onglet suivant', 'Nächster Reiter', 'Scheda successiva', 'Pestaña siguiente', 'Наступна вкладка'),
+('st_pad_act_ui_move_up', 'Вверх по меню', 'Menu up', 'Menu : haut', 'Menü hoch', 'Menu su', 'Menú arriba', 'Вгору меню'),
+('st_pad_act_ui_move_down', 'Вниз по меню', 'Menu down', 'Menu : bas', 'Menü runter', 'Menu giù', 'Menú abajo', 'Вниз меню'),
+('st_pad_act_ui_move_left', 'Влево по меню', 'Menu left', 'Menu : gauche', 'Menü links', 'Menu sinistra', 'Menú izquierda', 'Ліворуч меню'),
+('st_pad_act_ui_move_right', 'Вправо по меню', 'Menu right', 'Menu : droite', 'Menü rechts', 'Menu destra', 'Menú derecha', 'Праворуч меню'),
+('st_pad_act_talk_switch_to_trade', 'Разговор: торговля', 'Talk: trade', 'Dialogue : commerce', 'Gespräch: Handel', 'Dialogo: commercio', 'Diálogo: comerciar', 'Розмова: торгівля'),
+('st_pad_act_pda_map_zoom_in', 'Карта: приблизить', 'Map: zoom in', 'Carte : zoom avant', 'Karte: vergrößern', 'Mappa: ingrandisci', 'Mapa: acercar', 'Мапа: наблизити'),
+('st_pad_act_pda_map_zoom_out', 'Карта: отдалить', 'Map: zoom out', 'Carte : zoom arrière', 'Karte: verkleinern', 'Mappa: riduci', 'Mapa: alejar', 'Мапа: віддалити'),
+('st_pad_act_pda_map_show_actor', 'Карта: показать себя', 'Map: show me', 'Carte : ma position', 'Karte: mich zeigen', 'Mappa: mostra me', 'Mapa: mostrarme', 'Мапа: показати себе'),
+('st_pad_act_pda_filter_toggle', 'КПК: фильтр', 'PDA: filter', 'PDA : filtre', 'PDA: Filter', 'PDA: filtro', 'PDA: filtro', 'КПК: фільтр'),
+('st_pad_act_quit', 'Главное меню', 'Main menu', 'Menu principal', 'Hauptmenü', 'Menu principale', 'Menú principal', 'Головне меню'),
+]
+
+# Кнопки -- для подсказок «Нажмите ...»: st_pad_<значки>_<кнопка>, имена -- как на самом геймпаде.
+# Кнопки крестовины и центральные -- словами (на rus/ukr -- по-русски/украински, остальным -- по-английски).
+_DPAD = {
+    'rus': ('Крестовина вверх', 'Крестовина вниз', 'Крестовина влево', 'Крестовина вправо'),
+    'ukr': ('Хрестовина вгору', 'Хрестовина вниз', 'Хрестовина ліворуч', 'Хрестовина праворуч'),
+    None: ('D-pad up', 'D-pad down', 'D-pad left', 'D-pad right'),
+}
+_PAD = {
+    'xbox1_controller': dict(a='A', b='B', x='X', y='Y', lb='LB', rb='RB', lt='LT', rt='RT', lsclick='LS', rsclick='RS',
+                             lmenu='View', rmenu='Menu', tpad='View'),
+    'ps4_controller': dict(a='×', b='○', x='□', y='△', lb='L1', rb='R1', lt='L2', rt='R2', lsclick='L3', rsclick='R3',
+                           lmenu='Share', rmenu='Options', tpad='Touchpad'),
+    'ps5_controller': dict(a='×', b='○', x='□', y='△', lb='L1', rb='R1', lt='L2', rt='R2', lsclick='L3', rsclick='R3',
+                           lmenu='Create', rmenu='Options', tpad='Touchpad'),
+    # SDL называет кнопки по месту: нижняя -- A; на Switch там нарисована B.
+    'switch_controller': dict(a='B', b='A', x='Y', y='X', lb='L', rb='R', lt='ZL', rt='ZR', lsclick='LS', rsclick='RS',
+                              lmenu='−', rmenu='+', tpad='Capture'),
+}
+# Знаки PlayStation есть не во всех шрифтах игры: словами.
+_PS_WORDS = {
+    'rus': {'×': 'Крестик', '○': 'Кружок', '□': 'Квадрат', '△': 'Треугольник', 'Touchpad': 'Сенсорная панель'},
+    'ukr': {'×': 'Хрестик', '○': 'Кружечок', '□': 'Квадрат', '△': 'Трикутник', 'Touchpad': 'Сенсорна панель'},
+    None: {'×': 'Cross', '○': 'Circle', '□': 'Square', '△': 'Triangle', '−': 'Minus', '+': 'Plus'},
+}
+for prefix, names in _PAD.items():
+    for suffix, base in list(names.items()) + [('dpadu', 0), ('dpadd', 1), ('dpadl', 2), ('dpadr', 3)]:
+        row = ['st_pad_%s_%s' % (prefix, suffix)]
+        for lang in LANGS:
+            if isinstance(base, int):
+                row.append(_DPAD.get(lang, _DPAD[None])[base])
+                continue
+            words = _PS_WORDS.get(lang, {})
+            text = words.get(base, _PS_WORDS[None].get(base, base))
+            row.append(text)
+        S.append(tuple(row))
+
+
+
+
+# Строки, добавленные раньше прямо в xml, и их правки (восстановлены 15.10 из e0260fff6).
+S += [
+('ui_touch_editor_show_menu', 'Показывать в главном меню', 'Show in main menu', 'Afficher dans le menu principal', 'Im Hauptmenü anzeigen', 'Mostra nel menu principale', 'Mostrar en el menú principal', 'Показувати в головному меню'),
+('ui_touch_editor_show_ui', 'Показывать в интерфейсе', 'Show in interface', "Afficher dans l'interface", 'Im Interface anzeigen', "Mostra nell'interfaccia", 'Mostrar en la interfaz', 'Показувати в інтерфейсі'),
+('ui_mm_hide_motion', 'Скрыть панель состояния в левом нижнем углу', 'Hide the status panel in the bottom left corner', "Masquer le panneau d'état en bas à gauche", 'Statusanzeige unten links ausblenden', 'Nascondi il pannello di stato in basso a sinistra', 'Ocultar el panel de estado en la esquina inferior izquierda', 'Приховати панель стану в лівому нижньому куті'),
+('ui_mm_show_cursor', 'Показывать компьютерный курсор при нажатии', 'Show the computer cursor on touch', "Afficher le curseur de l'ordinateur au toucher", 'Computer-Mauszeiger bei Berührung anzeigen', 'Mostra il cursore del computer al tocco', 'Mostrar el cursor del ordenador al tocar', "Показувати комп'ютерний курсор під час натискання"),
+('crouch_tutorial_touch', 'Для того, чтобы присесть, нажмите $$TOUCH_CROUCH$$. Чтобы присесть низко, нажмите $$TOUCH_CROUCH$$ ещё раз или нажмите $$TOUCH_CROUCH_LOW$$.', 'To crouch, press $$TOUCH_CROUCH$$. To crouch low, press $$TOUCH_CROUCH$$ once more or press $$TOUCH_CROUCH_LOW$$.', 'Pour vous accroupir, appuyez sur $$TOUCH_CROUCH$$. Pour vous accroupir complètement, appuyez encore sur $$TOUCH_CROUCH$$ ou sur $$TOUCH_CROUCH_LOW$$.', 'Um sich zu ducken, tippen Sie auf $$TOUCH_CROUCH$$. Um sich tief zu ducken, tippen Sie noch einmal auf $$TOUCH_CROUCH$$ oder auf $$TOUCH_CROUCH_LOW$$.', 'Per accovacciarsi, premi $$TOUCH_CROUCH$$. Per accovacciarsi in basso, premi ancora $$TOUCH_CROUCH$$ oppure premi $$TOUCH_CROUCH_LOW$$.', 'Para agacharse, pulse $$TOUCH_CROUCH$$. Para agacharse del todo, pulse $$TOUCH_CROUCH$$ otra vez o pulse $$TOUCH_CROUCH_LOW$$.', 'Щоб присісти, натисніть $$TOUCH_CROUCH$$. Щоб присісти низько, натисніть $$TOUCH_CROUCH$$ ще раз або натисніть $$TOUCH_CROUCH_LOW$$.'),
+('sprint_tutorial_touch', 'В некоторых случаях ускорение может спасти Вам жизнь. При ходьбе потяните палец вверх до $$TOUCH_SPRINT$$. Во время ускорения персонаж быстрее бежит и дальше прыгает, но при этом быстрее устает и не может стрелять из оружия.', 'In some cases sprinting can save your life. While walking, drag your finger up to $$TOUCH_SPRINT$$. While sprinting the character runs faster and jumps farther, but gets tired sooner and cannot fire a weapon.', "Parfois, le sprint peut vous sauver la vie. En marchant, faites glisser votre doigt vers le haut jusqu'à $$TOUCH_SPRINT$$. Pendant le sprint, le personnage court plus vite et saute plus loin, mais se fatigue plus vite et ne peut pas tirer.", 'In manchen Situationen kann Sprinten Ihr Leben retten. Ziehen Sie beim Gehen den Finger nach oben bis $$TOUCH_SPRINT$$. Beim Sprinten läuft die Figur schneller und springt weiter, ermüdet aber schneller und kann nicht schießen.', "In certi casi lo scatto può salvarti la vita. Mentre cammini, trascina il dito verso l'alto fino a $$TOUCH_SPRINT$$. Durante lo scatto il personaggio corre più veloce e salta più lontano, ma si stanca prima e non può sparare.", 'En algunos casos correr puede salvarle la vida. Al caminar, arrastre el dedo hacia arriba hasta $$TOUCH_SPRINT$$. Al correr, el personaje avanza más rápido y salta más lejos, pero se cansa antes y no puede disparar.', 'У деяких випадках прискорення може врятувати вам життя. Під час ходьби потягніть палець угору до $$TOUCH_SPRINT$$. Під час прискорення персонаж швидше біжить і далі стрибає, але при цьому швидше втомлюється й не може стріляти зі зброї.'),
+('jump_tutorial_touch', 'Прыжки помогут Вам забираться на невысокие препятствия. Для того, чтобы прыгнуть, нажмите $$TOUCH_JUMP$$.', 'Jumping helps you climb over low obstacles. To jump, press $$TOUCH_JUMP$$.', 'Les sauts vous aident à franchir les petits obstacles. Pour sauter, appuyez sur $$TOUCH_JUMP$$.', 'Mit Sprüngen überwinden Sie niedrige Hindernisse. Zum Springen tippen Sie auf $$TOUCH_JUMP$$.', 'I salti ti aiutano a superare ostacoli bassi. Per saltare, premi $$TOUCH_JUMP$$.', 'Los saltos le ayudan a superar obstáculos bajos. Para saltar, pulse $$TOUCH_JUMP$$.', 'Стрибки допоможуть вам видиратися на невисокі перешкоди. Щоб стрибнути, натисніть $$TOUCH_JUMP$$.'),
+('ui_touch_editor_stick_autorun', 'Автобег', 'Auto-run', 'Course auto', 'Autolauf', 'Corsa automatica', 'Carrera automatica', 'Автобіг'),
+('ui_touch_editor_use_always', 'Отображать всегда', 'Always show', 'Toujours afficher', 'Immer anzeigen', 'Mostra sempre', 'Mostrar siempre', 'Показувати завжди'),
+('ui_touch_editor_lean_latch', 'Фиксация наклона', 'Lean lock', "Verrouiller l'inclinaison", 'Neigung festhalten', 'Blocca inclinazione', 'Fijar inclinacion', 'Фіксація нахилу'),
+('dead_character_use_or_drag_touch', 'Обыскать труп\\nТащить труп (Зажать)', 'Search the body\\nDrag the body (Hold)', 'Fouiller le corps\\nTraîner le corps (Maintenir)', 'Leiche durchsuchen\\nLeiche ziehen (Halten)', 'Perquisisci il cadavere\\nTrascina il cadavere (Tieni premuto)', 'Registrar el cadáver\\nArrastrar el cadáver (Mantener)', 'Обшукати труп\\nТягнути труп (Затиснути)'),
+]
+_XML_EDITS = {
+    'ui_mm_touch_options': ('Мобильное управление', 'Mobile controls', 'Commandes mobiles', 'Mobile Steuerung', 'Controlli mobili', 'Controles móviles', 'Мобільне керування'),
+    'ui_mm_keyboard_options': ('Клавиатура/мышь', 'Keyboard/mouse', 'Clavier/souris', 'Tastatur/Maus', 'Tastiera/mouse', 'Teclado/ratón', 'Клавіатура/миша'),
+    'ui_mm_touch_setup': ('Мобильное управление', 'Mobile controls', 'Commandes mobiles', 'Mobile Steuerung', 'Controlli mobili', 'Control móvil', 'Мобільне керування'),
+    'ui_mm_touch_layout': ('Сенсорное управление', 'Touch controls', 'Commandes tactiles', 'Touch-Steuerung', 'Controlli touch', 'Controles táctiles', 'Сенсорне керування'),
+    'ui_touch_editor_caption': ('Сенсорное управление', 'Touch controls', 'Commandes tactiles', 'Touch-Steuerung', 'Controlli touch', 'Controles táctiles', 'Сенсорне керування'),
+    'ui_touch_editor_hint': ('Коснитесь кнопки, чтобы выбрать её, и перетащите, чтобы передвинуть', 'Tap a button to select it, drag it to move', 'Touchez un bouton pour le sélectionner, faites-le glisser pour le déplacer', 'Tippen Sie auf eine Taste, um sie auszuwählen, und ziehen Sie sie, um sie zu verschieben', 'Tocca un pulsante per selezionarlo, trascinalo per spostarlo', 'Toca un botón para seleccionarlo y arrástralo para moverlo', 'Торкніться кнопки, щоб вибрати її, і перетягніть, щоб пересунути'),
+    'ui_touch_editor_hint_selected': ('Кнопка выбрана: перетащите её или настройте ползунками', 'Button selected: drag it or adjust with the sliders', 'Bouton sélectionné : faites-le glisser ou réglez-le avec les curseurs', 'Taste ausgewählt: ziehen oder mit den Schiebereglern einstellen', 'Pulsante selezionato: trascinalo o regolalo con i cursori', 'Botón seleccionado: arrástralo o ajústalo con los controles deslizantes', 'Кнопку вибрано: перетягніть її або налаштуйте повзунками'),
+    'ui_touch_editor_size': ('Размер кнопки', 'Button size', 'Taille du bouton', 'Tastengröße', 'Dimensione del pulsante', 'Tamaño del botón', 'Розмір кнопки'),
+    'ui_touch_editor_alpha': ('Прозрачность кнопки', 'Button opacity', 'Opacité du bouton', 'Deckkraft der Taste', 'Opacità del pulsante', 'Opacidad del botón', 'Прозорість кнопки'),
+    'ui_touch_editor_alpha_all': ('Прозрачность всех кнопок', 'All buttons opacity', 'Opacité de tous les boutons', 'Deckkraft aller Tasten', 'Opacità di tutti i pulsanti', 'Opacidad de todos los botones', 'Прозорість усіх кнопок'),
+    'ui_touch_editor_reset': ('Сбросить', 'Reset', 'Réinitialiser', 'Zurücksetzen', 'Ripristina', 'Restablecer', 'Скинути'),
+    'ui_touch_editor_save': ('Сохранить', 'Save', 'Enregistrer', 'Speichern', 'Salva', 'Guardar', 'Зберегти'),
+    'ui_touch_editor_saved': ('Раскладка сохранена', 'Layout saved', 'Disposition enregistrée', 'Layout gespeichert', 'Disposizione salvata', 'Disposición guardada', 'Розкладку збережено'),
+    'ui_touch_editor_unsaved': ('Изменения не сохранены. Выйти без сохранения?', 'Changes are not saved. Exit without saving?', 'Les modifications ne sont pas enregistrées. Quitter sans enregistrer ?', 'Die Änderungen sind nicht gespeichert. Ohne Speichern beenden?', 'Le modifiche non sono salvate. Uscire senza salvare?', 'Los cambios no se han guardado. ¿Salir sin guardar?', 'Зміни не збережено. Вийти без збереження?'),
+    'ui_touch_editor_add': ('Добавить кнопки', 'Add buttons', 'Ajouter des boutons', 'Tasten hinzufügen', 'Aggiungi pulsanti', 'Añadir botones', 'Додати кнопки'),
+    'ui_touch_editor_delete': ('Удалить', 'Delete', 'Supprimer', 'Löschen', 'Elimina', 'Eliminar', 'Видалити'),
+    'ui_touch_editor_stick': ('Показывать джойстик только при нажатии', 'Show the joystick only while touched', 'Afficher le joystick uniquement au toucher', 'Joystick nur bei Berührung anzeigen', 'Mostra il joystick solo al tocco', 'Mostrar el joystick solo al tocar', 'Показувати джойстик лише під час натискання'),
+    'ui_touch_editor_hint_stick': ('Джойстик: размер и прозрачность настраиваются ползунками', 'Joystick: size and opacity are set with the sliders', 'Joystick : taille et opacité se règlent avec les curseurs', 'Joystick: Größe und Deckkraft mit den Schiebereglern einstellen', 'Joystick: dimensione e opacità si regolano con i cursori', 'Joystick: el tamaño y la opacidad se ajustan con los controles deslizantes', 'Джойстик: розмір і прозорість налаштовуються повзунками'),
+    'ui_touch_editor_reset_ask': ('Сбросить расположение кнопок к стандартному?', 'Reset the button layout to default?', 'Rétablir la disposition des boutons par défaut ?', 'Tastenlayout auf Standard zurücksetzen?', 'Ripristinare la disposizione predefinita dei pulsanti?', '¿Restablecer la disposición predeterminada de los botones?', 'Скинути розташування кнопок до стандартного?'),
+    'ui_touch_editor_done': ('Готово', 'Done', 'Terminé', 'Fertig', 'Fatto', 'Listo', 'Готово'),
+    'ui_mm_aim_assist': ('Помощь в прицеливании', 'Aim assist', 'Aide à la visée', 'Zielhilfe', 'Assistenza alla mira', 'Asistencia de apuntado', 'Допомога в прицілюванні'),
+    'st_aim_assist_off': ('Отключено', 'Off', 'Désactivée', 'Aus', 'Disattivata', 'Desactivada', 'Вимкнено'),
+    'st_aim_assist_weak': ('Слабая помощь', 'Weak', 'Faible', 'Schwach', 'Debole', 'Débil', 'Слабка допомога'),
+    'st_aim_assist_medium': ('Средняя помощь', 'Medium', 'Moyenne', 'Mittel', 'Media', 'Media', 'Середня допомога'),
+    'st_aim_assist_strong': ('Сильная помощь', 'Strong', 'Forte', 'Stark', 'Forte', 'Fuerte', 'Сильна допомога'),
+    'ui_mm_show_fps': ('Счётчик FPS', 'FPS counter', 'Compteur FPS', 'FPS-Anzeige', 'Contatore FPS', 'Contador de FPS', 'Лічильник FPS'),
+    'st_game_world': ('GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World', 'GSC Game World'),
+    'ui_mm_mods': ('Моды', 'Mods', 'Mods', 'Mods', 'Mod', 'Mods', 'Моди'),
+    'ui_mm_mods_access': ('Моды ставятся как на ПК: в памяти устройства папка «STALKER Clear Sky», в ней gamedata и другие папки игры. Для этого игре нужен доступ ко всем файлам -- разрешите его на следующем экране. Моды включатся после перезапуска игры.', 'Mods are installed like on a PC: a "STALKER Clear Sky" folder in the device storage with gamedata and other game folders inside. The game needs access to all files for that -- allow it on the next screen. Mods take effect after the game is restarted.', 'Les mods s\'installent comme sur PC : un dossier "STALKER Clear Sky" dans la mémoire de l\'appareil, avec gamedata et les autres dossiers du jeu. Pour cela, le jeu doit accéder à tous les fichiers -- autorisez-le sur l\'écran suivant. Les mods seront activés après le redémarrage du jeu.', 'Mods werden wie am PC installiert: ein Ordner "STALKER Clear Sky" im Gerätespeicher, darin gamedata und die anderen Spielordner. Dafür braucht das Spiel Zugriff auf alle Dateien -- erlauben Sie ihn auf dem nächsten Bildschirm. Die Mods sind nach einem Neustart des Spiels aktiv.', 'Le mod si installano come su PC: una cartella "STALKER Clear Sky" nella memoria del dispositivo, con gamedata e le altre cartelle del gioco. Per questo il gioco ha bisogno dell\'accesso a tutti i file -- consentilo nella schermata successiva. Le mod si attiveranno dopo il riavvio del gioco.', 'Los mods se instalan como en PC: una carpeta "STALKER Clear Sky" en la memoria del dispositivo, con gamedata y las demás carpetas del juego. Para ello el juego necesita acceso a todos los archivos -- permítelo en la siguiente pantalla. Los mods se activarán al reiniciar el juego.', "Моди встановлюються як на ПК: у пам'яті пристрою тека «STALKER Clear Sky», у ній gamedata та інші теки гри. Для цього грі потрібен доступ до всіх файлів -- дозвольте його на наступному екрані. Моди ввімкнуться після перезапуску гри."),
+    'ui_mm_mods_restart': ('Моды включены. Требуется перезапуск игры для применения.', 'Mods are on. Restart the game to apply.', 'Mods activés. Redémarrez le jeu pour appliquer.', 'Mods aktiviert. Starten Sie das Spiel neu, um sie anzuwenden.', 'Mod attivate. Riavvia il gioco per applicare.', 'Mods activados. Reinicia el juego para aplicar.', 'Моди ввімкнено. Потрібен перезапуск гри для застосування.'),
+    'ui_mm_mods_off': ('Моды выключены. Требуется перезапуск игры для применения.', 'Mods are off. Restart the game to apply.', 'Mods désactivés. Redémarrez le jeu pour appliquer.', 'Mods deaktiviert. Starten Sie das Spiel neu, um dies anzuwenden.', 'Mod disattivate. Riavvia il gioco per applicare.', 'Mods desactivados. Reinicia el juego para aplicar.', 'Моди вимкнено. Потрібен перезапуск гри для застосування.'),
+    'ui_mm_god': ('Повелитель Зоны', 'Lord of the Zone', 'Lord of the Zone', 'Lord of the Zone', 'Lord of the Zone', 'Lord of the Zone', 'Повелитель Зоны'),
+    'ui_mm_quit2windows': ('Выйти из игры', 'Quit game', 'Quitter le jeu', 'Spiel beenden', 'Esci dal gioco', 'Salir del juego', 'Вийти з гри'),
+    'ui_mm_quit_windows_message': ('Вы действительно хотите выйти из игры?', 'Are you sure you want to quit the game?', 'Voulez-vous vraiment quitter le jeu ?', 'Möchten Sie das Spiel wirklich beenden?', 'Vuoi davvero uscire dal gioco?', '¿Seguro que quieres salir del juego?', 'Ви дійсно хочете вийти з гри?'),
+    'ui_mm_fc': ('Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander', 'Faction Commander'),
+    'ui_st_quick_slot_1': ('быстрый слот 1', 'quick slot 1', 'emplacement rapide 1', 'Schnellplatz 1', 'slot rapido 1', 'ranura rápida 1', 'швидкий слот 1'),
+    'ui_st_quick_slot_2': ('быстрый слот 2', 'quick slot 2', 'emplacement rapide 2', 'Schnellplatz 2', 'slot rapido 2', 'ranura rápida 2', 'швидкий слот 2'),
+    'ui_st_quick_slot_3': ('быстрый слот 3', 'quick slot 3', 'emplacement rapide 3', 'Schnellplatz 3', 'slot rapido 3', 'ranura rápida 3', 'швидкий слот 3'),
+    'ui_st_quick_slot_4': ('быстрый слот 4', 'quick slot 4', 'emplacement rapide 4', 'Schnellplatz 4', 'slot rapido 4', 'ranura rápida 4', 'швидкий слот 4'),
+    'ui_st_item_info': ('информация', 'information', 'informations', 'Information', 'informazioni', 'información', 'інформація'),
+    'ui_mm_touch_aim_latch': ('Фиксация прицеливания', 'Toggle aiming', 'Visée maintenue', 'Zielen einrasten', 'Mira bloccata', 'Fijar apuntado', 'Фіксація прицілювання'),
+    'ui_mm_touch_throw_latch': ('Фиксация замаха при броске', 'Toggle throw wind-up', 'Élan de lancer maintenu', 'Wurf-Ausholen einrasten', 'Caricamento del lancio bloccato', 'Fijar impulso de lanzamiento', 'Фіксація замаху під час кидка'),
+    'ui_mm_touch_msg_at_map': ('Расположение ленты сообщений около миникарты', 'Message feed next to the minimap', 'Flux de messages près de la minicarte', 'Nachrichtenfeed neben der Minikarte', 'Elenco messaggi vicino alla minimappa', 'Lista de mensajes junto al minimapa', 'Розташування стрічки повідомлень біля мінікарти'),
+    'ui_touch_btn_custom': ('Своя клавиша', 'Custom key', 'Touche perso', 'Eigene Taste', 'Tasto personale', 'Tecla propia', 'Своя клавіша'),
+    'ui_touch_editor_key': ('Выбрать клавишу', 'Select key', 'Choisir la touche', 'Taste wählen', 'Seleziona tasto', 'Elegir tecla', 'Вибрати клавішу'),
+    'ui_mm_touch_sens': ('Чувствительность', 'Sensitivity', 'Sensibilité', 'Empfindlichkeit', 'Sensibilità', 'Sensibilidad', 'Чутливість'),
+    'ui_touch_btn_artefact': ('Артефакт', 'Artefact', 'Artefact', 'Artefakt', 'Artefatto', 'Artefacto', 'Артефакт'),
+    'ui_touch_btn_pause': ('Пауза', 'Pause', 'Pause', 'Pause', 'Pausa', 'Pausa', 'Пауза'),
+    'ui_touch_btn_exit': ('Выход', 'Exit', 'Quitter', 'Beenden', 'Esci', 'Salir', 'Вихід'),
+    'ui_touch_btn_console': ('Консоль', 'Console', 'Console', 'Konsole', 'Console', 'Consola', 'Консоль'),
+    'ui_touch_btn_load': ('Загрузить игру', 'Load game', 'Charger', 'Spiel laden', 'Carica partita', 'Cargar partida', 'Завантажити гру'),
+    'ui_touch_btn_view1': ('Вид от 1-го лица', 'First person', 'Vue 1re personne', 'Ego-Ansicht', 'Prima persona', 'Primera persona', 'Вигляд від 1-ї особи'),
+    'ui_touch_btn_view2': ('Вид от 2-го лица', 'Second person', 'Vue 2e personne', '2.-Person-Ansicht', 'Seconda persona', 'Segunda persona', 'Вигляд від 2-ї особи'),
+    'ui_touch_btn_view3': ('Вид от 3-го лица', 'Third person', 'Vue 3e personne', '3.-Person-Ansicht', 'Terza persona', 'Tercera persona', 'Вигляд від 3-ї особи'),
+    'ui_mm_hud_up': ('Расположение интерфейса (здоровье, патроны и т.д.) в правом верхнем углу', 'Position of the interface (health, ammo, etc.) in the top right corner', "Position de l'interface (santé, munitions, etc.) dans le coin supérieur droit", 'Position der Oberfläche (Gesundheit, Munition usw.) in der oberen rechten Ecke', "Posizione dell'interfaccia (salute, munizioni, ecc.) nell'angolo in alto a destra", 'Posición de la interfaz (salud, munición, etc.) en la esquina superior derecha', "Розташування інтерфейсу (здоров'я, патрони тощо) у правому верхньому куті"),
+    'ui_mm_npc_grenades': ('НПС кидают гранаты', 'NPCs throw grenades', 'Les PNJ lancent des grenades', 'NPCs werfen Granaten', 'Gli NPC lanciano granate', 'Los PNJ lanzan granadas', 'НПС кидають гранати'),
+    'ui_mm_frame_pace': ('Ровный кадр (0 = авто)', 'Even frame pacing (0 = auto)', 'Cadence régulière (0 = auto)', 'Gleichmäßige Bildausgabe (0 = Auto)', 'Frame regolari (0 = auto)', 'Fotogramas uniformes (0 = auto)', 'Рівний кадр (0 = авто)'),
+    'ui_mm_autosave': ('Автосохранение (5 мин)', 'Autosave (5 min)', 'Sauvegarde auto (5 min)', 'Autospeichern (5 Min.)', 'Salvataggio auto (5 min)', 'Autoguardado (5 min)', 'Автозбереження (5 хв)'),
+    'ui_touch_editor_fire_auto': ('Автоматический огонь из оружия, где нет автоматического режима', 'Auto-fire on weapons without an automatic mode', 'Tir automatique sur les armes sans mode automatique', 'Automatisches Feuer bei Waffen ohne Automatikmodus', 'Fuoco automatico sulle armi senza modalità automatica', 'Disparo automático en armas sin modo automático', 'Автоматичний вогонь на зброї без автоматичного режиму'),
+    'ui_mm_text_big': ('Увеличенный размер текста', 'Larger text size', 'Texte agrandi', 'Größere Textgröße', 'Testo ingrandito', 'Texto más grande', 'Збільшений розмір тексту'),
+    'renderer_vk_lite': ('Для слабых устройств', 'For Low-End Devices', 'Pour appareils peu puissants', 'Für leistungsschwache Geräte', 'Per dispositivi poco potenti', 'Para dispositivos de gama baja', 'Для слабких пристроїв'),
+    'renderer_vk_lite2': ('Для очень слабых устройств', 'For Very Low-End Devices', 'Pour appareils très peu puissants', 'Für sehr leistungsschwache Geräte', 'Per dispositivi molto poco potenti', 'Para dispositivos de muy gama baja', 'Для дуже слабких пристроїв'),
+    'renderer_vk_r1': ('Статическое освещение', 'Static Lighting', 'Éclairage statique', 'Statische Beleuchtung', 'Illuminazione statica', 'Iluminación estática', 'Статичне освітлення'),
+    'renderer_vk_r2a': ('Объектное динамическое освещение', 'Objects Dynamic Lighting', 'Éclairage dynamique des objets', 'Dynamische Objektbeleuchtung', 'Illuminazione dinamica degli oggetti', 'Iluminación dinámica de objetos', "Об'єктне динамічне освітлення"),
+    'renderer_vk': ('Полное динамическое освещение', 'Full Dynamic Lighting', 'Éclairage dynamique complet', 'Volle dynamische Beleuchtung', 'Illuminazione dinamica completa', 'Iluminación dinámica completa', 'Повне динамічне освітлення'),
+    'renderer_vk3': ('Улучшенное полное динамическое освещение v1', 'Enhanced Full Dynamic Lighting v1', 'Éclairage dynamique complet amélioré v1', 'Verbesserte volle dynamische Beleuchtung v1', 'Illuminazione dinamica completa migliorata v1', 'Iluminación dinámica completa mejorada v1', 'Покращене повне динамічне освітлення v1'),
+    'renderer_vk_r3': ('Улучшенное полное динамическое освещение v2', 'Enhanced Full Dynamic Lighting v2', 'Éclairage dynamique complet amélioré v2', 'Verbesserte volle dynamische Beleuchtung v2', 'Illuminazione dinamica completa migliorata v2', 'Iluminación dinámica completa mejorada v2', 'Покращене повне динамічне освітлення v2'),
+    'renderer_vk_r4': ('Улучшенное полное динамическое освещение v3', 'Enhanced Full Dynamic Lighting v3', 'Éclairage dynamique complet amélioré v3', 'Verbesserte volle dynamische Beleuchtung v3', 'Illuminazione dinamica completa migliorata v3', 'Iluminación dinámica completa mejorada v3', 'Покращене повне динамічне освітлення v3'),
+    'ui_mm_updates': ('Обновления', 'Updates', 'Mises à jour', 'Updates', 'Aggiornamenti', 'Actualizaciones', 'Оновлення'),
+    'ui_mm_text_lang': ('Язык текста', 'Text language', 'Langue du texte', 'Textsprache', 'Lingua del testo', 'Idioma del texto', 'Мова тексту'),
+    'ui_mm_voice_lang': ('Язык озвучки', 'Voice language', 'Langue des voix', 'Sprachausgabe', 'Lingua del doppiaggio', 'Idioma de las voces', 'Мова озвучення'),
+    'ui_mm_lang_restart': ('Язык сменится после перезапуска игры.', 'The language will change after the game is restarted.', 'La langue changera après le redémarrage du jeu.', 'Die Sprache wird nach einem Neustart des Spiels geändert.', 'La lingua cambierà dopo il riavvio del gioco.', 'El idioma cambiará al reiniciar el juego.', 'Мова зміниться після перезапуску гри.'),
+    'ui_lang_rus': ('Русский', 'Russian', 'Russe', 'Russisch', 'Russo', 'Ruso', 'Російська'),
+    'ui_lang_eng': ('Английский', 'English', 'Anglais', 'Englisch', 'Inglese', 'Inglés', 'Англійська'),
+    'ui_lang_fra': ('Французский', 'French', 'Français', 'Französisch', 'Francese', 'Francés', 'Французька'),
+    'ui_lang_ger': ('Немецкий', 'German', 'Allemand', 'Deutsch', 'Tedesco', 'Alemán', 'Німецька'),
+    'ui_lang_ita': ('Итальянский', 'Italian', 'Italien', 'Italienisch', 'Italiano', 'Italiano', 'Італійська'),
+    'ui_lang_spa': ('Испанский', 'Spanish', 'Espagnol', 'Spanisch', 'Spagnolo', 'Español', 'Іспанська'),
+    'ui_lang_ukr': ('Украинский', 'Ukrainian', 'Ukrainien', 'Ukrainisch', 'Ucraino', 'Ucraniano', 'Українська'),
+    'ui_touch_add_title': ('Добавить кнопку', 'Add a button', 'Ajouter un bouton', 'Taste hinzufügen', 'Aggiungi un pulsante', 'Añadir un botón', 'Додати кнопку'),
+    'ui_touch_btn_fire': ('Огонь', 'Fire', 'Feu', 'Feuer', 'Fuoco', 'Fuego', 'Вогонь'),
+    'ui_touch_btn_jump': ('Прыжок', 'Jump', 'Saut', 'Springen', 'Salto', 'Saltar', 'Стрибок'),
+    'ui_touch_btn_crouch': ('Присесть', 'Crouch', "S'accroupir", 'Ducken', 'Abbassati', 'Agacharse', 'Присісти'),
+    'ui_touch_btn_inventory': ('Инвентарь', 'Inventory', 'Inventaire', 'Inventar', 'Inventario', 'Inventario', 'Інвентар'),
+    'ui_touch_btn_lean_left': ('Наклон влево', 'Lean left', 'Pencher à gauche', 'Links lehnen', 'Sporgiti a sinistra', 'Asomarse a la izquierda', 'Нахил ліворуч'),
+    'ui_touch_btn_lean_right': ('Наклон вправо', 'Lean right', 'Pencher à droite', 'Rechts lehnen', 'Sporgiti a destra', 'Asomarse a la derecha', 'Нахил праворуч'),
+    'ui_touch_btn_aim': ('Прицеливание', 'Aim', 'Viser', 'Zielen', 'Mira', 'Apuntar', 'Прицілювання'),
+    'ui_touch_btn_gear': ('Снаряжение', 'Equipment', 'Équipement', 'Ausrüstung', 'Equipaggiamento', 'Equipo', 'Спорядження'),
+    'ui_touch_btn_torch': ('Фонарик', 'Flashlight', 'Lampe', 'Taschenlampe', 'Torcia', 'Linterna', 'Ліхтарик'),
+    'ui_touch_btn_night_vision': ('ПНВ', 'Night vision', 'Vision nocturne', 'Nachtsicht', 'Visore notturno', 'Visión nocturna', 'Пнб'),
+    'ui_touch_btn_ammo_type': ('Смена типа патронов', 'Ammo type', 'Type de munitions', 'Munitionstyp', 'Tipo di munizioni', 'Tipo de munición', 'Зміна типу набоїв'),
+    'ui_touch_btn_fire_mode': ('Режим стрельбы', 'Fire mode', 'Mode de tir', 'Feuermodus', 'Modalità di fuoco', 'Modo de disparo', 'Режим стрільби'),
+    'ui_touch_btn_launcher': ('Подствольник', 'Grenade launcher', 'Lance-grenades', 'Granatwerfer', 'Lanciagranate', 'Lanzagranadas', 'Підствольник'),
+    'ui_touch_btn_drop': ('Выбросить', 'Drop', 'Jeter', 'Fallen lassen', 'Getta', 'Tirar', 'Викинути'),
+    'ui_touch_btn_use': ('Использовать', 'Use', 'Utiliser', 'Benutzen', 'Usa', 'Usar', 'Використати'),
+    'ui_touch_btn_engine': ('Завести двигатель', 'Start engine', 'Démarrer le moteur', 'Motor starten', 'Avvia il motore', 'Arrancar el motor', 'Завести двигун'),
+    'ui_touch_btn_gear_up': ('Передача вверх', 'Gear up', 'Rapport supérieur', 'Hochschalten', 'Marcia su', 'Subir marcha', 'Передача вгору'),
+    'ui_touch_btn_gear_down': ('Передача вниз', 'Gear down', 'Rapport inférieur', 'Runterschalten', 'Marcia giù', 'Bajar marcha', 'Передача вниз'),
+    'ui_touch_btn_camera': ('Камера', 'Camera', 'Caméra', 'Kamera', 'Telecamera', 'Cámara', 'Камера'),
+    'ui_touch_btn_pda': ('КПК', 'PDA', 'PDA', 'PDA', 'PDA', 'PDA', 'КПК'),
+    'ui_touch_btn_quick_save': ('Быстрое сохранение', 'Quick save', 'Sauvegarde rapide', 'Schnellspeichern', 'Salvataggio rapido', 'Guardado rápido', 'Швидке збереження'),
+    'ui_touch_btn_chat': ('Чат', 'Chat', 'Chat', 'Chat', 'Chat', 'Chat', 'Чат'),
+    'ui_touch_btn_chat_team': ('Чат команды', 'Team chat', "Chat d'équipe", 'Team-chat', 'Chat di squadra', 'Chat de equipo', 'Чат команди'),
+    'ui_touch_btn_buy': ('Покупка', 'Buy', 'Acheter', 'Kaufen', 'Acquista', 'Comprar', 'Купівля'),
+    'ui_st_net_fail_no_answer': ('Сервер не отвечает. Он выключен, переполнен или недоступен из вашей сети. Выберите другой сервер или обновите список.', 'The server does not respond. It is off, overloaded or unreachable from your network. Choose another server or refresh the list.', 'Le serveur ne répond pas. Il est éteint, surchargé ou inaccessible depuis votre réseau. Choisissez un autre serveur ou actualisez la liste.', 'Der Server antwortet nicht. Er ist aus, überlastet oder aus Ihrem Netz nicht erreichbar. Wählen Sie einen anderen Server oder aktualisieren Sie die Liste.', 'Il server non risponde. È spento, sovraccarico o non raggiungibile dalla tua rete. Scegli un altro server o aggiorna la lista.', 'El servidor no responde. Está apagado, sobrecargado o no es accesible desde tu red. Elige otro servidor o actualiza la lista.', 'Сервер не відповідає. Він вимкнений, перевантажений або недоступний з вашої мережі. Виберіть інший сервер або оновіть список.'),
+    'ui_st_net_fail_version': ('На сервере другая версия игры, подключиться нельзя. Выберите сервер с версией 1.5.10.', 'The server runs another version of the game, you cannot join it. Choose a server with version 1.5.10.', 'Le serveur utilise une autre version du jeu, impossible de le rejoindre. Choisissez un serveur en version 1.5.10.', 'Auf dem Server läuft eine andere Spielversion, Beitritt nicht möglich. Wählen Sie einen Server mit Version 1.5.10.', 'Il server usa un’altra versione del gioco, non puoi collegarti. Scegli un server con la versione 1.5.10.', 'El servidor usa otra versión del juego, no puedes unirte. Elige un servidor con la versión 1.5.10.', 'На сервері інша версія гри, підключитися не можна. Виберіть сервер з версією 1.5.10.'),
+    'ui_st_net_fail_files': ('Сервер проверил файлы игры и не пустил: у него другие файлы (моды или иная сборка). Выберите другой сервер.', 'The server checked the game files and refused: it has different files (mods or another build). Choose another server.', 'Le serveur a vérifié les fichiers du jeu et a refusé : ses fichiers sont différents (mods ou autre version). Choisissez un autre serveur.', 'Der Server hat die Spieldateien geprüft und abgelehnt: Er hat andere Dateien (Mods oder anderer Build). Wählen Sie einen anderen Server.', 'Il server ha controllato i file del gioco e ha rifiutato: ha file diversi (mod o altra build). Scegli un altro server.', 'El servidor revisó los archivos del juego y te rechazó: tiene otros archivos (mods u otra versión). Elige otro servidor.', 'Сервер перевірив файли гри й не пустив: у нього інші файли (моди або інша збірка). Виберіть інший сервер.'),
+    'ui_st_net_fail_timeout': ('Сервер принял соединение, но не ответил на вход. Возможно, он перегружен или сменяет карту. Попробуйте ещё раз через минуту.', 'The server accepted the connection but did not answer the login. It may be overloaded or changing the map. Try again in a minute.', 'Le serveur a accepté la connexion mais n’a pas répondu à l’entrée. Il est peut-être surchargé ou change de carte. Réessayez dans une minute.', 'Der Server hat die Verbindung angenommen, aber auf die Anmeldung nicht geantwortet. Vielleicht ist er überlastet oder wechselt die Karte. Versuchen Sie es in einer Minute erneut.', 'Il server ha accettato la connessione ma non ha risposto all’accesso. Forse è sovraccarico o sta cambiando mappa. Riprova tra un minuto.', 'El servidor aceptó la conexión pero no respondió al acceso. Quizá esté sobrecargado o cambiando de mapa. Inténtalo de nuevo en un minuto.', 'Сервер прийняв з’єднання, але не відповів на вхід. Можливо, він перевантажений або змінює карту. Спробуйте ще раз за хвилину.'),
+    'ui_st_net_fail_full': ('На сервере нет свободных мест. Попробуйте позже или выберите другой сервер.', 'The server is full. Try later or choose another server.', 'Le serveur est plein. Réessayez plus tard ou choisissez un autre serveur.', 'Der Server ist voll. Versuchen Sie es später oder wählen Sie einen anderen Server.', 'Il server è pieno. Riprova più tardi o scegli un altro server.', 'El servidor está lleno. Inténtalo más tarde o elige otro servidor.', 'На сервері немає вільних місць. Спробуйте пізніше або виберіть інший сервер.'),
+    'ui_st_net_fail_password': ('Неверный пароль сервера. Уточните пароль у владельца сервера.', 'Wrong server password. Ask the server owner for the password.', 'Mot de passe du serveur incorrect. Demandez-le au propriétaire du serveur.', 'Falsches Serverpasswort. Fragen Sie den Serverbetreiber nach dem Passwort.', 'Password del server errata. Chiedila al proprietario del server.', 'Contraseña del servidor incorrecta. Pídela al dueño del servidor.', 'Неправильний пароль сервера. Уточніть пароль у власника сервера.'),
+    'ui_st_net_fail_cdkey': ('Сервер не принял CD-ключ. Такие серверы требуют ключ от оригинальной игры; впишите его в поле «CD-key» или выберите другой сервер.', 'The server refused the CD key. Such servers need a key from the original game: enter it in the “CD-key” field or choose another server.', 'Le serveur a refusé la clé CD. Ces serveurs exigent une clé du jeu original : saisissez-la dans le champ « CD-key » ou choisissez un autre serveur.', 'Der Server hat den CD-Key abgelehnt. Solche Server verlangen einen Key des Originalspiels: Geben Sie ihn im Feld „CD-key“ ein oder wählen Sie einen anderen Server.', 'Il server ha rifiutato la chiave CD. Questi server richiedono una chiave del gioco originale: inseriscila nel campo «CD-key» o scegli un altro server.', 'El servidor rechazó la clave de CD. Estos servidores piden una clave del juego original: escríbela en el campo «CD-key» o elige otro servidor.', 'Сервер не прийняв CD-ключ. Такі сервери вимагають ключ від оригінальної гри: впишіть його в поле «CD-key» або виберіть інший сервер.'),
+    'ui_st_net_fail_protocol': ('Сервер прислал данные, которые эта версия игры пока не понимает (сетевой протокол оригинальной игры отличается). Соединение прервано, чтобы игра не вылетела. Выберите другой сервер.', 'The server sent data this version of the game does not understand yet (the original game’s network protocol differs). The connection was closed so the game would not crash. Choose another server.', 'Le serveur a envoyé des données que cette version du jeu ne comprend pas encore (le protocole réseau du jeu original diffère). La connexion a été fermée pour éviter un plantage. Choisissez un autre serveur.', 'Der Server hat Daten gesendet, die diese Spielversion noch nicht versteht (das Netzwerkprotokoll des Originalspiels weicht ab). Die Verbindung wurde getrennt, damit das Spiel nicht abstürzt. Wählen Sie einen anderen Server.', 'Il server ha inviato dati che questa versione del gioco non capisce ancora (il protocollo di rete del gioco originale è diverso). La connessione è stata chiusa per evitare un crash. Scegli un altro server.', 'El servidor envió datos que esta versión del juego aún no entiende (el protocolo de red del juego original es distinto). Se cerró la conexión para que el juego no se cierre. Elige otro servidor.', 'Сервер надіслав дані, які ця версія гри поки не розуміє (мережевий протокол оригінальної гри відрізняється). З’єднання розірвано, щоб гра не вилетіла. Виберіть інший сервер.'),
+    'ui_st_net_fail_generic': ('Не удалось подключиться к серверу. Проверьте интернет и выберите другой сервер.', 'Could not connect to the server. Check your internet connection and choose another server.', 'Impossible de se connecter au serveur. Vérifiez votre connexion Internet et choisissez un autre serveur.', 'Verbindung zum Server fehlgeschlagen. Prüfen Sie Ihre Internetverbindung und wählen Sie einen anderen Server.', 'Impossibile collegarsi al server. Controlla la connessione a Internet e scegli un altro server.', 'No se pudo conectar al servidor. Revisa tu conexión a internet y elige otro servidor.', 'Не вдалося підключитися до сервера. Перевірте інтернет і виберіть інший сервер.'),
+    'ui_touch_btn_radio2': ('Рация 2', 'Radio 2', 'Radio 2', 'Funkgerät 2', 'Radio 2', 'Radio 2', 'Рація 2'),
+    'ui_touch_btn_vote_yes': ('Голосовать за', 'Vote yes', 'Voter pour', 'Dafür stimmen', 'Vota sì', 'Votar sí', 'Голосувати за'),
+    'ui_touch_btn_vote_no': ('Голосовать против', 'Vote no', 'Voter contre', 'Dagegen stimmen', 'Vota no', 'Votar no', 'Голосувати проти'),
+    'ui_touch_btn_admin': ('Админ-меню', 'Admin menu', 'Menu admin', 'Admin-menü', 'Menu admin', 'Menú de admin', 'Адмін-меню'),
+    'ui_touch_btn_scores': ('Таблица игроков', 'Scoreboard', 'Tableau des scores', 'Punktetabelle', 'Classifica', 'Puntuaciones', 'Таблиця гравців'),
+    'ui_touch_btn_skin': ('Выбор формы', 'Choose outfit', 'Choix de la tenue', 'Outfit wählen', 'Scelta della tuta', 'Elegir traje', 'Вибір форми'),
+    'ui_touch_btn_team': ('Выбор команды', 'Choose team', "Choix de l'équipe", 'Team wählen', 'Scelta della squadra', 'Elegir equipo', 'Вибір команди'),
+    'ui_touch_btn_vote': ('Голосование', 'Vote', 'Vote', 'Abstimmung', 'Votazione', 'Votación', 'Голосування'),
+    'ui_touch_btn_radio': ('Рация', 'Radio', 'Radio', 'Funkgerät', 'Radio', 'Radio', 'Рація'),
+    'ui_touch_btn_attack': ('Приказ атаковать', 'Order attack', "Ordonner l'attaque", 'Angriff befehlen', "Ordina l'attacco", 'Ordenar ataque', 'Наказ атакувати'),
+    'ui_mm_fov': (None, 'HUD field of view', 'Champ de vision du HUD', 'Sichtfeld des HUD', "Campo visivo dell'HUD", 'Campo de visión del HUD', 'Поле зору худа'),
+    'ui_mm_fov_75': (None, 'Set (FOV 75)', 'Régler (FOV 75)', 'Setzen (FOV 75)', 'Imposta (FOV 75)', 'Fijar (FOV 75)', 'Встановити (FOV 75)'),
+    'ui_mm_fov_90': (None, 'Set (FOV 90)', 'Régler (FOV 90)', 'Setzen (FOV 90)', 'Imposta (FOV 90)', 'Fijar (FOV 90)', 'Встановити (FOV 90)'),
+    'ui_mm_fov_default': (None, 'Default (FOV)', 'Par défaut (FOV)', 'Standard (FOV)', 'Predefinito (FOV)', 'Por defecto (FOV)', 'За замовчуванням'),
+}
+S = [(r[0],) + _XML_EDITS[r[0]] if r[0] in _XML_EDITS else r for r in S]
+
+
+def _cap(row_id, v):
+    if v is None or not row_id.startswith('ui_touch_btn_'):
+        return v
+    if v in _ACRONYMS or not v.isupper():
+        return v
+    return v[0] + v[1:].lower()
+
+
+S = [(r[0],) + tuple(_cap(r[0], v) for v in r[1:]) for r in S]
+
+def esc(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+out = sys.argv[1]
+ids = [r[0] for r in S]
+assert len(ids) == len(set(ids)), "дубли id"
+for i, lang in enumerate(LANGS):
+    enc = ENC.get(lang, "windows-1252")
+    cyr = enc.endswith("1251")
+    lines = ['<?xml version="1.0" encoding="%s" ?>' % enc,
+             ('<!-- Хранится в UTF-8, при заливке перекодируется в %s. -->' if cyr else
+              '<!-- Stored as UTF-8, converted to %s on upload (no Cyrillic here). -->') % enc,
+             '<string_table>']
+    for r in S:
+        assert len(r) == 8, r[0]
+        t = r[1 + i]
+        if t is None:
+            continue
+        if r[0] == "st_game_world":
+            lines.append('\t<!-- Титры: в ресурсах Clear Sky у этой строки нет перевода. -->' if cyr else
+                         '\t<!-- Credits: Clear Sky resources have no translation for this string. -->')
+        lines.append('\t<string id="%s">' % r[0])
+        lines.append('\t\t<text>%s</text>' % esc(t))
+        lines.append('\t</string>')
+    lines.append('</string_table>')
+    body = "\n".join(lines) + "\n"
+    body.encode("cp1251" if cyr else "cp1252")  # весь файл -- в своей кодировке
+    d = os.path.join(out, lang)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "ui_st_touch.xml"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(body)
+print(len(S), "строк x", len(LANGS))
