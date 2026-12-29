@@ -1,0 +1,23 @@
+name: iOS profiling regression (macOS)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios/CoP_Call_of_Pripyat
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host regression
+        run: |
+          clang++ -std=c++17 -O2 -pthread tests/ios_profile_regression.cpp -o "$RUNNER_TEMP/profile-test"
+          "$RUNNER_TEMP/profile-test" "$RUNNER_TEMP/profile.csv"
+      - name: ARM64 microbenchmark
+        run: |
+          clang++ -std=c++17 -O3 -fno-vectorize -fno-slp-vectorize -ffp-contract=off tests/ios_neon_benchmark.cpp -o "$RUNNER_TEMP/neon-bench"
+          "$RUNNER_TEMP/neon-bench"
+      - name: Compile profiling test for iPhone
+        run: |
+          xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 -std=c++17 -O2 -c tests/ios_profile_regression.cpp -o "$RUNNER_TEMP/profile-ios.o"

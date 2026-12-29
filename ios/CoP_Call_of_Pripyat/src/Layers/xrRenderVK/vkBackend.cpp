@@ -3560,7 +3560,7 @@ void shading_rate_pass(VkCommandBuffer cmd, vk_backend_data::shading_rate_map::s
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, stage.layout, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cmd, stage.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushSize, push);
     vkCmdDraw(cmd, 3, 1, 0, 0);
-    auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
+    if (g_vk_profile) auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
     HW.cmdEndRendering(cmd);
 }
 
@@ -5792,14 +5792,14 @@ void vk_backend_draw(const vk_draw_desc& draw)
         if (!(g_vk_exp & 8) && !exp_skip_draw(runtime))
         {
             vkCmdDrawIndexed(cmd, draw.count, 1, draw.first, draw.baseVertex, 0);
-            auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
+            if (g_vk_profile) auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
         }
     }
     else if (!(g_vk_exp & 8) && !exp_skip_draw(runtime))
     {
         pvr_diag("отрисовка вершин: %u с %u", u32(draw.count), u32(draw.first));
         vkCmdDraw(cmd, draw.count, 1, draw.first, 0);
-        auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
+        if (g_vk_profile) auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
     }
 
     ++c.draws;
@@ -6650,7 +6650,7 @@ void vk_backend_present(GLuint presentTarget)
         transform[7] = (!sameSize && g_vk_present_sharpen) ? 1.f / float(Device.dwHeight) : 0.f;
         vkCmdPushConstants(cmd, pass.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(transform), transform);
         vkCmdDraw(cmd, 3, 1, 0, 0);
-    auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
+    if (g_vk_profile) auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
         if (HW.legacyRendering)
             vkCmdEndRenderPass(cmd);
         else

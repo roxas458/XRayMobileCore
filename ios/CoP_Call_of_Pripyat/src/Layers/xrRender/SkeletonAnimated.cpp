@@ -1008,6 +1008,9 @@ void CKinematicsAnimated::BuildBoneMatrix(
     // CKey				R						[MAX_CHANNELS][MAX_BLENDED];	//all keys
     // float				BA						[MAX_CHANNELS][MAX_BLENDED];	//all factors
     // int				b_counts				[MAX_CHANNELS]	= {0,0,0,0}; //channel counts
+#if defined(XR_PLATFORM_IOS)
+    XR_IOS_PROFILE_SCOPE("bone matrix");
+#endif
     SKeyTable keys;
     LL_BuldBoneMatrixDequatize(bd, channel_mask, keys);
 
