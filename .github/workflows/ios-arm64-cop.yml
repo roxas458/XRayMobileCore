@@ -1,0 +1,30 @@
+name: iOS ARM64 - Call of Pripyat
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, ios-toolchain]
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: ios/CoP_Call_of_Pripyat
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: bash ios/configure.sh
+      - name: Compile
+        run: ninja -C build-ios -j 2 xr_3da
+      - name: Package unsigned engine-only IPA
+        run: |
+          mkdir -p dist
+          engine="$(find build-ios -type f -name StalkerMobile -print -quit)"
+          test -n "$engine"
+          python3 ios/package_ipa.py cop "$engine" . dist/XRayMobileCore-CoP.ipa --no-data --version 0.1.0 --strip "${IOS_LLVM:-$HOME/ios/llvm}/bin/llvm-strip"
+          python3 -m zipfile -t dist/XRayMobileCore-CoP.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XRayMobileCore-CoP-iOS-unsigned
+          path: ios/CoP_Call_of_Pripyat/dist/*.ipa
+          if-no-files-found: error

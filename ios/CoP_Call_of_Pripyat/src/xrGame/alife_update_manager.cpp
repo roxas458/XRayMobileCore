@@ -6,6 +6,9 @@
 //	Description : ALife Simulator update manager
 ////////////////////////////////////////////////////////////////////////////
 
+#if defined(XR_PLATFORM_IOS)
+#include "../xrEngine/IOSSubsystemTrace.h"
+#endif
 #include "StdAfx.h"
 #include "alife_update_manager.h"
 #include "alife_simulator_header.h"
@@ -141,6 +144,9 @@ struct AlifeTimer
 
 void CALifeUpdateManager::update()
 {
+#if defined(XR_PLATFORM_IOS)
+    XR_IOS_PROFILE_SCOPE("alife");
+#endif
     // xrMPE: пока в кооперативе нет ни одного игрока, симуляция стоит
     if (!graph().actor())
         return;

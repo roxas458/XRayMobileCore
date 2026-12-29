@@ -1,3 +1,6 @@
+#if defined(XR_PLATFORM_IOS)
+#include "../xrEngine/IOSSubsystemTrace.h"
+#endif
 #include "StdAfx.h"
 
 #include "PHWorld.h"
@@ -255,6 +258,9 @@ void CPHWorld::DumpStatistics(IGameFont& font, IPerformanceAlert* alert)
 static u32 start_time = 0;
 void CPHWorld::Step()
 {
+#if defined(XR_PLATFORM_IOS)
+    XR_IOS_PROFILE_SCOPE("physics");
+#endif
 #ifdef DEBUG
     debug_output().dbg_reused_queries_per_step() = 0;
     debug_output().dbg_new_queries_per_step() = 0;

@@ -1,4 +1,7 @@
 //---------------------------------------------------------------------------
+#if defined(XR_PLATFORM_IOS)
+#include "../../xrEngine/IOSSubsystemTrace.h"
+#endif
 #include "stdafx.h"
 #pragma hdrstop
 
@@ -631,6 +634,9 @@ void CKinematicsAnimated::LL_UpdateFxTracks(float dt)
 }
 void CKinematicsAnimated::UpdateTracks()
 {
+#if defined(XR_PLATFORM_IOS)
+    XR_IOS_PROFILE_SCOPE("animation");
+#endif
     ANIM_MT_LOCK;
     _DBG_SINGLE_USE_MARKER;
     if (Update_LastTime == Device.dwTimeGlobal)
