@@ -1508,19 +1508,24 @@ void ts_write(vk_context& c, pcstr label)
 
 // Время кадра на видеочипе (perf_report): прошлый кадр этого слота уже дождались (ограждение), его метки готовы.
 // Две метки на кадр против тысячи у vk_profile -- замер почти ничего не стоит и включён всегда.
+static u32 timestamp_valid_bits = 0;
+
 void gpu_frame_begin(vk_context& c)
 {
     vk_backend_data& b = B();
     if (!b.gpuFramePool)
         return;
     const u32 slot = HW.frameSlot;
+    g_perf_gpu_ms = -1.f; // Never report a stale measurement as a new frame.
     if (b.gpuFrameWritten[slot])
     {
         u64 values[2]{};
         if (vkGetQueryPoolResults(HW.device, b.gpuFramePool, slot * 2, 2, sizeof(values), values, sizeof(u64),
-                VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && values[1] > values[0])
+                VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && timestamp_valid_bits)
         {
-            g_perf_gpu_ms = float(double(values[1] - values[0]) * double(HW.gpuProperties.limits.timestampPeriod) / 1e6);
+            const u64 mask = timestamp_valid_bits >= 64 ? ~u64(0) : (u64(1) << timestamp_valid_bits) - 1;
+            const u64 delta = (values[1] - values[0]) & mask;
+            g_perf_gpu_ms = float(double(delta) * double(HW.gpuProperties.limits.timestampPeriod) / 1e6);
         }
         b.gpuFrameWritten[slot] = false;
     }
@@ -7007,10 +7012,19 @@ void vk_backend_init()
         VkQueryPoolCreateInfo tsInfo{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
         tsInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
         tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
-        if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.tsPool), "vkCreateQueryPool (время)"))
+        u32 familyCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(HW.gpu, &familyCount, nullptr);
+        xr_vector<VkQueueFamilyProperties> families(familyCount);
+        vkGetPhysicalDeviceQueueFamilyProperties(HW.gpu, &familyCount, families.data());
+        timestamp_valid_bits = HW.queueFamily < familyCount ? families[HW.queueFamily].timestampValidBits : 0;
+        Msg("* Vulkan audit: GPU %s vendor 0x%x device 0x%x timestamp bits %u period %.3f ns", HW.gpuProperties.deviceName,
+            HW.gpuProperties.vendorID, HW.gpuProperties.deviceID, timestamp_valid_bits, HW.gpuProperties.limits.timestampPeriod);
+        Msg("* Vulkan audit: multiDrawIndirect %u firstInstance %u pipelineStatistics %u maxIndirect %u", features.multiDrawIndirect,
+            features.drawIndirectFirstInstance, features.pipelineStatisticsQuery, HW.gpuProperties.limits.maxDrawIndirectCount);
+        if (timestamp_valid_bits != 64 || !vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.tsPool), "vkCreateQueryPool (время)"))
             b.tsPool = VK_NULL_HANDLE;
         tsInfo.queryCount = 2 * CHW::FRAMES_IN_FLIGHT;
-        if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.gpuFramePool), "vkCreateQueryPool (кадр)"))
+        if (!timestamp_valid_bits || !vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.gpuFramePool), "vkCreateQueryPool (кадр)"))
             b.gpuFramePool = VK_NULL_HANDLE;
         tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
         tsInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
