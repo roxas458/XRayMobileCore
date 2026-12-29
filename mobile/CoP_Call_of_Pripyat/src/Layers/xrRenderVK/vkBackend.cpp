@@ -1572,11 +1572,12 @@ void ts_collect(vk_context& c)
             const auto elapsed = [&](u32 i) { return xrmobile::timestampDelta(values[i], values[0], HW.timestampValidBits); };
             std::stable_sort(order, order + n, [&](u32 l, u32 r) { return elapsed(l) < elapsed(r); });
             u64 samples[vk_backend_data::TS_MAX]{};
-            const u32 occN = std::min(b.occCount[slot].load(), vk_backend_data::TS_MAX);
+            u32 occN = std::min(b.occCount[slot].load(), vk_backend_data::TS_MAX);
             if (b.occPool && occN)
             {
-                vkGetQueryPoolResults(HW.device, b.occPool, slot * vk_backend_data::TS_MAX, occN, sizeof(samples),
-                    samples, sizeof(u64), VK_QUERY_RESULT_64_BIT);
+                if (vkGetQueryPoolResults(HW.device, b.occPool, slot * vk_backend_data::TS_MAX, occN, sizeof(samples),
+                    samples, sizeof(u64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+                    occN = 0;
             }
             const double period = double(HW.gpuProperties.limits.timestampPeriod) / 1e6; // нс -> мс
             for (u32 i = 1; i < n; ++i)
@@ -5810,12 +5811,14 @@ void vk_backend_draw(const vk_draw_desc& draw)
         pvr_diag("отрисовка индексов: %u с %u, база %d", u32(draw.count), u32(draw.first), s32(draw.baseVertex));
         if (!(g_vk_exp & 8) && !exp_skip_draw(runtime))
             vkCmdDrawIndexed(cmd, draw.count, 1, draw.first, draw.baseVertex, 0);
+        else { ++c.skipped; return; }
     }
     else if (!(g_vk_exp & 8) && !exp_skip_draw(runtime))
     {
         pvr_diag("отрисовка вершин: %u с %u", u32(draw.count), u32(draw.first));
         vkCmdDraw(cmd, draw.count, 1, draw.first, 0);
     }
+    else { ++c.skipped; return; }
 
     ++c.draws;
     if (c.passSmap) ++c.shadowDraws;
