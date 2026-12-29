@@ -5,6 +5,9 @@
 #include "SoundRender_TargetA.h"
 #include "OpenALDeviceList.h"
 #include "SoundRender_EffectsA_EAX.h"
+#if defined(XR_PLATFORM_ANDROID)
+#include <SDL.h>
+#endif
 
 CSoundRender_CoreA::CSoundRender_CoreA(CSoundManager& p)
     : CSoundRender_Core(p)
@@ -25,6 +28,7 @@ void CSoundRender_CoreA::_initialize_devices_list()
         Log("! SOUND: OpenAL: No sound devices found.");
         bPresent = false;
         xr_delete(pDeviceList);
+        return;
     }
     bPresent = true;
 }
@@ -33,9 +37,9 @@ void CSoundRender_CoreA::_initialize()
 {
     ZoneScoped;
 
-    if (!pDeviceList)
+    if (!pDeviceList || pDeviceList->GetNumDevices() == 0)
     {
-        VERIFY2(pDeviceList, "Probably incorrect initialization order. Make sure to call _initialize_devices_list() first.");
+        Log("! SOUND: No usable OpenAL device list; audio disabled.");
         bPresent = false;
         return;
     }
@@ -45,10 +49,16 @@ void CSoundRender_CoreA::_initialize()
     const ALDeviceDesc& deviceDesc = pDeviceList->GetDeviceDesc(snd_device_id);
 
     // OpenAL device
+#if defined(XR_PLATFORM_ANDROID)
+    Msg("SOUND: Opening Android system default (listed as %s)", deviceDesc.name);
+    pDevice = alcOpenDevice(nullptr);
+#else
     pDevice = alcOpenDevice(deviceDesc.name);
+#endif
     if (!pDevice)
     {
-        Log("! SOUND: OpenAL: Failed to create device.");
+        Msg("! SOUND: OpenAL device open failed (ALC 0x%x); audio disabled.",
+            static_cast<unsigned>(alcGetError(nullptr)));
         bPresent = false;
         return;
     }
@@ -60,7 +70,8 @@ void CSoundRender_CoreA::_initialize()
     pContext = alcCreateContext(pDevice, nullptr);
     if (!pContext)
     {
-        Log("! SOUND: OpenAL: Failed to create context.");
+        Msg("! SOUND: OpenAL context creation failed (ALC 0x%x); audio disabled.",
+            static_cast<unsigned>(alcGetError(pDevice)));
         bPresent = FALSE;
         alcCloseDevice(pDevice);
         pDevice = nullptr;
@@ -72,7 +83,23 @@ void CSoundRender_CoreA::_initialize()
     alcGetError(pDevice);
 
     // Set active context
-    AC_CHK(alcMakeContextCurrent(pContext));
+    if (alcMakeContextCurrent(pContext) != ALC_TRUE)
+    {
+        Msg("! SOUND: OpenAL make-current failed (ALC 0x%x); audio disabled.",
+            static_cast<unsigned>(alcGetError(pDevice)));
+        alcDestroyContext(pContext);
+        pContext = nullptr;
+        alcCloseDevice(pDevice);
+        pDevice = nullptr;
+        bPresent = false;
+        return;
+    }
+#if defined(XR_PLATFORM_ANDROID)
+    const auto* driver = SDL_GetCurrentAudioDriver();
+    const auto* actualDevice = alcGetString(pDevice, ALC_ALL_DEVICES_SPECIFIER);
+    Msg("SOUND: OpenAL context ready; device=%s, SDL driver=%s",
+        actualDevice ? actualDevice : "unknown", driver ? driver : "none");
+#endif
 
     // initialize listener
     A_CHK(alListener3f(AL_POSITION, 0.f, 0.f, 0.f));
@@ -88,7 +115,13 @@ void CSoundRender_CoreA::_initialize()
 
 #if defined(XR_HAS_EAX)
     // Check for EAX extension
-    if (deviceDesc.props.eax && !m_effects)
+#if defined(XR_PLATFORM_ANDROID)
+    const bool hasEax = alIsExtensionPresent("EAX5.0") || alIsExtensionPresent("EAX4.0") ||
+        alIsExtensionPresent("EAX3.0") || alIsExtensionPresent("EAX2.0");
+#else
+    const bool hasEax = deviceDesc.props.eax != 0;
+#endif
+    if (hasEax && !m_effects)
     {
         m_effects = xr_new<CSoundRender_EffectsA_EAX>();
         if (!m_effects->initialized())
@@ -180,13 +213,20 @@ void CSoundRender_CoreA::_clear()
         xr_delete(T);
     }
     s_targets.clear();
-    // Reset the current context to NULL.
-    alcMakeContextCurrent(nullptr);
-    // Release the context and the device.
-    alcDestroyContext(pContext);
-    pContext = nullptr;
-    alcCloseDevice(pDevice);
-    pDevice = nullptr;
+    // Only release objects that were successfully created.
+    if (pContext)
+    {
+        if (alcGetCurrentContext() == pContext)
+            alcMakeContextCurrent(nullptr);
+        alcDestroyContext(pContext);
+        pContext = nullptr;
+    }
+    if (pDevice)
+    {
+        alcCloseDevice(pDevice);
+        pDevice = nullptr;
+    }
+    bPresent = false;
     xr_delete(pDeviceList);
 }
 

@@ -55,6 +55,14 @@ jobs:
           for lib in libmain.so libSDL2.so libopenal.so; do
             grep -Fx "lib/arm64-v8a/$lib" "$RUNNER_TEMP/apk-entries.txt"
           done
+          # OpenAL must use SDL2, not directly link the crashing OpenSL backend.
+          unzip -p "$apk" lib/arm64-v8a/libopenal.so > "$RUNNER_TEMP/libopenal.so"
+          readelf -d "$RUNNER_TEMP/libopenal.so" > "$RUNNER_TEMP/openal-needed.txt"
+          grep -E 'NEEDED.*libSDL2' "$RUNNER_TEMP/openal-needed.txt"
+          if grep -E 'NEEDED.*libOpenSLES' "$RUNNER_TEMP/openal-needed.txt"; then
+            echo "Unexpected OpenSL dependency in OpenAL"
+            exit 1
+          fi
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
@@ -70,3 +78,4 @@ jobs:
             ${{ runner.temp }}/native.log
             ${{ runner.temp }}/gradle.log
             ${{ runner.temp }}/apk-entries.txt
+            ${{ runner.temp }}/openal-needed.txt

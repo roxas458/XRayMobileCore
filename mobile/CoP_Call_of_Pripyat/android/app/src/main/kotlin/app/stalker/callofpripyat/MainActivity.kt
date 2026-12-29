@@ -452,7 +452,12 @@ class MainActivity : SDLActivity() {
         // makes -- so forcing it here took the setting away from the player.
         // Which renderer to use is a judgement about how the game should look
         // and how fast it should run, and that is theirs to make.
-    )
+    ) + when (intent?.getStringExtra("xray_audio_mode")) {
+        // Explicit diagnostics only. Never accept arbitrary native arguments.
+        "null" -> arrayOf("-audio-null")
+        "off" -> arrayOf("-nosound")
+        else -> emptyArray<String>()
+    }
 
     /**
      * App-private external storage: no runtime permission needed, survives app

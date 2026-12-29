@@ -32,7 +32,7 @@ struct ALDeviceDesc
 class ALDeviceList
 {
     xr_vector<ALDeviceDesc> m_devices;
-    string256 m_defaultDeviceName;
+    string256 m_defaultDeviceName = {};
 
     void Enumerate();
     void IterateAndAddDevicesString(pcstr devices);

@@ -82,8 +82,14 @@ FetchContent_Declare(lzo
 )
 
 # --- OpenAL ------------------------------------------------------------
-# openal-soft's Android build uses the OpenSL ES backend, which the NDK
-# provides. Shared, as on every other platform.
+# OpenAL Soft 1.24.3 has no direct AAudio backend. Its SDL2 backend uses
+# our pinned SDL2, whose Android AAudio driver is available from API 26.
+# Never compile the OpenSL backend: a vendor AudioTrack assertion can abort
+# the entire process (not an ALC error). Keep OpenAL's null backend available.
+set(ALSOFT_BACKEND_OPENSL OFF CACHE BOOL "" FORCE)
+set(ALSOFT_BACKEND_OBOE   OFF CACHE BOOL "" FORCE)
+set(ALSOFT_BACKEND_SDL2  ON  CACHE BOOL "" FORCE)
+set(ALSOFT_REQUIRE_SDL2  ON  CACHE BOOL "" FORCE)
 set(ALSOFT_UTILS            OFF CACHE BOOL "" FORCE)
 set(ALSOFT_EXAMPLES         OFF CACHE BOOL "" FORCE)
 set(ALSOFT_TESTS            OFF CACHE BOOL "" FORCE)

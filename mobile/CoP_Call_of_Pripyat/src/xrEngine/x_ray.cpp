@@ -358,10 +358,14 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
         pInput = xr_new<CInput>(captureInput);
     });
 
+    // Sound enumeration needs initialized Core.Params and, on Android,
+    // SDL audio must be initialized on the primary SDL thread.
+#if !defined(XR_PLATFORM_ANDROID)
     const auto& createSoundDevicesList = TaskManager::AddTask([]
     {
         Engine.Sound.CreateDevicesList();
     });
+#endif
 
     pcstr fsltx = "-fsltx ";
     string_path fsgame = "";
@@ -384,6 +388,10 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
     Device.InitializeImGui();
     Device.FillVideoModes();
     TaskScheduler->Wait(inputTask);
+    // The device tokens must exist before console/user.ltx processing.
+#if defined(XR_PLATFORM_ANDROID)
+    Engine.Sound.CreateDevicesList();
+#endif
     InitConsole();
 
     Engine.Initialize(game, modules);
@@ -394,7 +402,9 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
     execUserScript();
     InitializeDiscord();
 
+#if !defined(XR_PLATFORM_ANDROID)
     TaskScheduler->Wait(createSoundDevicesList);
+#endif
     Engine.Sound.Create();
 
     // ...command line for auto start
