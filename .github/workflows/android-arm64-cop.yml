@@ -26,7 +26,7 @@ jobs:
           sudo apt-get install -y ninja-build gcc-multilib g++-multilib python3 unzip
           sdkmanager "ndk;27.3.13750724" "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
           python3 -m venv "$RUNNER_TEMP/cmake-env"
-          "$RUNNER_TEMP/cmake-env/bin/pip" install cmake==3.31.8
+          "$RUNNER_TEMP/cmake-env/bin/pip" install cmake==3.31.10
           echo "$RUNNER_TEMP/cmake-env/bin" >> "$GITHUB_PATH"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
           echo "XRAY_ANDROID_DEPS_DIR=$RUNNER_TEMP/xray-cop-deps" >> "$GITHUB_ENV"
