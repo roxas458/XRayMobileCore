@@ -17,7 +17,6 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 180
     env:
-      CCACHE_DIR: ${{ runner.temp }}/xray-ccache
       CCACHE_MAXSIZE: 3G
       CCACHE_COMPILERCHECK: content
     defaults:
@@ -31,6 +30,7 @@ jobs:
           "$RUNNER_TEMP/tools/bin/pip" install cmake==3.31.10 ninja
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
           command -v ccache >/dev/null || brew install ccache
+          echo "CCACHE_DIR=$RUNNER_TEMP/xray-ccache" >> "$GITHUB_ENV"
           ccache --version
           xcodebuild -version
       - name: Toolchain identity
