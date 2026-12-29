@@ -854,6 +854,8 @@ struct vk_context
     VkPipeline lastPipeline{};
 
     u32 draws{};
+    u32 shadowDraws{}, otherDraws{}, pipelineBinds{}, descriptorBinds{};
+    u64 drawTicks{}, textureTicks{}, descriptorTicks{}, pipelineTicks{}, stateTicks{};
     u32 passes{};
     u32 skipped{};
     u32 clearsOnLoad{};
@@ -1702,6 +1704,8 @@ VkCommandBuffer context_begin(vk_context& c)
             descriptor_cache_drop(c);
 
         c.draws = 0;
+        c.shadowDraws = c.otherDraws = c.pipelineBinds = c.descriptorBinds = 0;
+        c.drawTicks = c.textureTicks = c.descriptorTicks = c.pipelineTicks = c.stateTicks = 0;
         c.passes = 0;
         c.skipped = 0;
         c.clearsOnLoad = 0;
@@ -4977,6 +4981,7 @@ void vk_backend_stats(u32& draws, u32& passes, u32& pipelines, u32& skipped)
     draws = passes = skipped = 0;
     for (const vk_context& context : b.contexts)
     {
+        if (context.frame != b.frame - 1) continue;
         draws += context.draws;
         passes += context.passes;
         skipped += context.skipped;
@@ -4996,7 +5001,7 @@ u32 vk_backend_clears_on_load()
 {
     u32 total = 0;
     for (const vk_context& context : B().contexts)
-        total += context.clearsOnLoad;
+        if (context.frame == B().frame - 1) total += context.clearsOnLoad;
     return total;
 }
 
@@ -5004,13 +5009,16 @@ u32 vk_backend_sets_reused()
 {
     u32 total = 0;
     for (const vk_context& context : B().contexts)
-        total += context.setReused;
+        if (context.frame == B().frame - 1) total += context.setReused;
     return total;
 }
 
 u64 vk_backend_draw_ticks()
 {
-    return B().drawTicks;
+    u64 total = 0;
+    for (const auto& context : B().contexts)
+        if (context.frame == B().frame - 1) total += context.drawTicks;
+    return total;
 }
 
 void vk_backend_present_breakdown(u64& fence, u64& acquire, u64& submit, u64& present)
@@ -5023,10 +5031,15 @@ void vk_backend_present_breakdown(u64& fence, u64& acquire, u64& submit, u64& pr
 
 void vk_backend_draw_breakdown(u64& textures, u64& descriptors, u64& pipelines, u64& states)
 {
-    textures = B().textureTicks;
-    descriptors = B().descriptorTicks;
-    pipelines = B().pipelineTicks;
-    states = B().stateTicks;
+    textures = descriptors = pipelines = states = 0;
+    for (const auto& context : B().contexts)
+    {
+        if (context.frame != B().frame - 1) continue;
+        textures += context.textureTicks;
+        descriptors += context.descriptorTicks;
+        pipelines += context.pipelineTicks;
+        states += context.stateTicks;
+    }
 }
 
 // Опыты по цене материалов (картинку не берегут): 1024 -- без отрисовок с
@@ -5131,14 +5144,14 @@ void vk_backend_draw(const vk_draw_desc& draw)
     const u64 started = g_vk_profile ? CPU::QPC() : 0;
     struct draw_timer
     {
-        vk_backend_data& backend;
+        vk_context& context;
         u64 started;
         ~draw_timer()
         {
-            if (g_vk_profile)
-                backend.drawTicks += CPU::QPC() - started;
+            if (started)
+                context.drawTicks += CPU::QPC() - started;
         }
-    } timer{ b, started };
+    } timer{ c, started };
 
     vk_program_runtime* runtime = (c.lastProgramId == draw.program && c.lastProgram)
         ? c.lastProgram : vk_backend_program(draw.program);
@@ -5235,7 +5248,7 @@ void vk_backend_draw(const vk_draw_desc& draw)
         fill_images();
 
     if (g_vk_profile)
-        b.textureTicks += CPU::QPC() - texturesStarted;
+        c.textureTicks += CPU::QPC() - texturesStarted;
 
     if (g_vk_trace && !runtime->samplers.empty())
     {
@@ -5388,7 +5401,7 @@ void vk_backend_draw(const vk_draw_desc& draw)
     }
 
     if (g_vk_profile)
-        b.pipelineTicks += CPU::QPC() - pipelineStarted;
+        c.pipelineTicks += CPU::QPC() - pipelineStarted;
 
     if (b.queryPending && b.queryActive < 0 && !c.secondary)
     {
@@ -5412,6 +5425,7 @@ void vk_backend_draw(const vk_draw_desc& draw)
     {
         pvr_diag("конвейер %s (%p)", runtime->name.c_str(), (void*)pipeline);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        ++c.pipelineBinds;
         c.boundPipeline = pipeline;
         c.boundLayout = runtime->layout;
     }
@@ -5558,7 +5572,7 @@ void vk_backend_draw(const vk_draw_desc& draw)
     }
 
     if (g_vk_profile)
-        b.stateTicks += CPU::QPC() - stateStarted;
+        c.stateTicks += CPU::QPC() - stateStarted;
 
     // Константы: копия блока программы уходит в кольцо кадра, когда изменилась
     // или когда кадр сменился -- кольцо у каждого кадра своё.
@@ -5710,11 +5724,12 @@ void vk_backend_draw(const vk_draw_desc& draw)
         pvr_diag("набор дескрипторов %p, смещение %u, глобалов %d", (void*)set, u32(globalsOffset), hasGlobals ? 1 : 0);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, runtime->layout, 0, 1, &set,
             hasGlobals ? 1 : 0, hasGlobals ? &globalsOffset : nullptr);
+        ++c.descriptorBinds;
         c.boundSet = set;
         c.boundOffset = globalsOffset;
     }
     if (g_vk_profile)
-        b.descriptorTicks += CPU::QPC() - descriptorsStarted;
+        c.descriptorTicks += CPU::QPC() - descriptorsStarted;
 
     VkBuffer vertices = VK_NULL_HANDLE;
     if (!buffer_by_name(c.memoVertex, draw.vertexBuffer, vertices))
@@ -5794,6 +5809,8 @@ void vk_backend_draw(const vk_draw_desc& draw)
     }
 
     ++c.draws;
+    if (c.passSmap) ++c.shadowDraws;
+    else ++c.otherDraws;
     if (g_vk_profile)
     {
         ++c.tsPassDraws;
@@ -6771,8 +6788,19 @@ void vk_backend_present(GLuint presentTarget)
 
     if (g_vk_trace)
     {
-        Msg("~ Vulkan: кадр разобран -- вызовов %u, проходов %u, пропущено %u, конвейеров %u, цель вывода %u",
-            c.draws, c.passes, c.skipped, u32(b.pipelines.size()), presentTarget);
+        u64 draws = 0, shadows = 0, other = 0, pipelineBinds = 0, descriptorBinds = 0;
+        for (const auto& context : b.contexts)
+        {
+            if (context.frame != b.frame) continue;
+            draws += context.draws;
+            shadows += context.shadowDraws;
+            other += context.otherDraws;
+            pipelineBinds += context.pipelineBinds;
+            descriptorBinds += context.descriptorBinds;
+        }
+        Msg("~ Vulkan: all contexts draws %llu, shadow %llu, other %llu, pipeline binds %llu, descriptor binds %llu",
+            (unsigned long long)draws, (unsigned long long)shadows, (unsigned long long)other,
+            (unsigned long long)pipelineBinds, (unsigned long long)descriptorBinds);
         g_vk_trace = 0;
     }
 
