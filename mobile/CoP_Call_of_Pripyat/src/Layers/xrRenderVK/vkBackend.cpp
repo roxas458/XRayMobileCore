@@ -1495,9 +1495,19 @@ void ts_write(vk_context& c, pcstr label)
     if (!g_vk_profile || !b.tsPool || !c.recording)
         return;
     const u32 slot = HW.frameSlot;
-    const u32 n = b.tsCount[slot].fetch_add(1);
+    u32 n = b.tsCount[slot].load(std::memory_order_relaxed);
+    while (n < vk_backend_data::TS_MAX &&
+        !b.tsCount[slot].compare_exchange_weak(n, n + 1, std::memory_order_relaxed))
+    {}
     if (n >= vk_backend_data::TS_MAX)
+    {
+        c.stZ = c.stBlend = c.stMask = c.stNoZW = c.stStencil = 0;
+        c.occDone = -1;
+        c.tsEndWhy[0] = 0;
+        c.tsPassDraws = 0;
+        c.tsPassProgs[0] = 0;
         return;
+    }
     vkCmdWriteTimestamp(c.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, b.tsPool, slot * vk_backend_data::TS_MAX + n);
     xr_sprintf(b.tsLabel[slot][n], "к%u %s [%u: %s] <%s> z%x см%u маск%u беззап%u траф%u", c.id, label, c.tsPassDraws,
         c.tsPassProgs, c.tsEndWhy, c.stZ, c.stBlend, c.stMask, c.stNoZW, c.stStencil);
