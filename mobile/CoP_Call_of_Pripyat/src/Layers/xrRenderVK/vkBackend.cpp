@@ -1,4 +1,5 @@
 #include "vkTimestampMath.h"
+#include "vkPassClassification.h"
 #include "stdafx.h"
 #pragma hdrstop
 
@@ -1047,6 +1048,7 @@ struct vk_backend_data
     bool gpuFrameWritten[CHW::FRAMES_IN_FLIGHT]{};
     std::atomic<u32> tsCount[CHW::FRAMES_IN_FLIGHT]{};
     string512 tsLabel[CHW::FRAMES_IN_FLIGHT][TS_MAX]{};
+    xrmobile::PassClass tsCategory[CHW::FRAMES_IN_FLIGHT][TS_MAX]{};
     // Число фрагментов прохода (запрос видимости на весь проход): мера перерисовки.
     VkQueryPool occPool{};
     VkQueryPool occPoolSamples{};
@@ -1061,9 +1063,10 @@ struct vk_backend_data
     };
     xr_vector<ts_entry> tsAcc;
     u32 tsFrames{};
-    u32 queryIssued{};
-    u32 queryAnswered{};
-    u32 queryHidden{};
+    double tsCategoryMs[static_cast<unsigned>(xrmobile::PassClass::Count)]{};
+    std::atomic<u32> queryIssued{};
+    std::atomic<u32> queryAnswered{};
+    std::atomic<u32> queryHidden{};
 
     VkQueryPool queryPool{};
     bool queryPrecise{};
@@ -1499,6 +1502,7 @@ void ts_write(vk_context& c, pcstr label)
     xr_sprintf(b.tsLabel[slot][n], "к%u %s [%u: %s] <%s> z%x см%u маск%u беззап%u траф%u", c.id, label, c.tsPassDraws,
         c.tsPassProgs, c.tsEndWhy, c.stZ, c.stBlend, c.stMask, c.stNoZW, c.stStencil);
     c.stZ = c.stBlend = c.stMask = c.stNoZW = c.stStencil = 0;
+    b.tsCategory[slot][n] = xrmobile::classifyPass(label);
     b.tsOccOf[slot][n] = c.occDone;
     c.occDone = -1;
     c.tsEndWhy[0] = 0;
@@ -1578,6 +1582,7 @@ void ts_collect(vk_context& c)
             for (u32 i = 1; i < n; ++i)
             {
                 const double ms = double(elapsed(order[i]) - elapsed(order[i - 1])) * period;
+                b.tsCategoryMs[static_cast<unsigned>(b.tsCategory[slot][order[i]])] += ms;
                 pcstr label = b.tsLabel[slot][order[i]];
                 const s32 occ = b.tsOccOf[slot][order[i]];
                 const double px = occ >= 0 && u32(occ) < occN ? double(samples[occ]) : 0.0;
@@ -1601,6 +1606,10 @@ void ts_collect(vk_context& c)
                     if (e.ms / b.tsFrames >= 0.05)
                         Msg("*   %5.2f  %5.2fM  %s", e.ms / b.tsFrames, e.samples / b.tsFrames / 1e6, e.label.c_str());
                 }
+                Msg("* Vulkan estimated GPU intervals: geometry %.2f, lighting %.2f, shadow %.2f, post %.2f, other %.2f ms",
+                    b.tsCategoryMs[0] / b.tsFrames, b.tsCategoryMs[1] / b.tsFrames,
+                    b.tsCategoryMs[2] / b.tsFrames, b.tsCategoryMs[3] / b.tsFrames, b.tsCategoryMs[4] / b.tsFrames);
+                for (auto& ms : b.tsCategoryMs) ms = 0;
                 b.tsAcc.clear();
                 b.tsFrames = 0;
             }
@@ -5121,9 +5130,9 @@ namespace
 // PowerVR (vendorID 0x1010): игроки 18-19.11 -- SIGSEGV внутри драйвера (vulkan.sp9863a.so, vulkan.mtk.so) на самой первой
 // отрисовке интерфейса, при этом на путях 1.3 и запасном одинаково; по журналу не видно, какая команда. Пока на PowerVR --
 // отметки в кольце событий перед каждой командой первых отрисовок (читаются при следующем запуске).
-u32 g_pvr_marks = 0;
+std::atomic<u32> g_pvr_marks{0};
 }
-#define pvr_diag(...)     do     {         if (g_pvr_marks < 60 && HW.gpuProperties.vendorID == 0x1010)         {             ++g_pvr_marks;             xr_mark_event("PowerVR отрисовка: " __VA_ARGS__);         }     } while (false)
+#define pvr_diag(...)     do     {         if (HW.gpuProperties.vendorID == 0x1010 && g_pvr_marks.load(std::memory_order_relaxed) < 60 && g_pvr_marks.fetch_add(1, std::memory_order_relaxed) < 60)         {             xr_mark_event("PowerVR отрисовка: " __VA_ARGS__);         }     } while (false)
 
 void vk_backend_draw(const vk_draw_desc& draw)
 {
