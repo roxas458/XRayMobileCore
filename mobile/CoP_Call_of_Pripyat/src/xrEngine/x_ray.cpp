@@ -377,6 +377,7 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
 
     Core.Initialize("OpenXRay", commandLine, true, *fsgame ? fsgame : nullptr);
 
+    Msg("* Startup: filesystem initialized; loading settings");
     InitSettings();
     // Adjust player & computer name for Asian
     if (pSettings->line_exist("string_table", "no_native_input"))
@@ -405,7 +406,9 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
 #if !defined(XR_PLATFORM_ANDROID)
     TaskScheduler->Wait(createSoundDevicesList);
 #endif
+    Msg("* Startup: sound creation begin");
     Engine.Sound.Create();
+    Msg("* Startup: sound creation complete");
 
     // ...command line for auto start
     pcstr startArgs = strstr(Core.Params, "-start ");

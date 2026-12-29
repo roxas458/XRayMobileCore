@@ -2507,6 +2507,9 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
                 g_android_lower_root_len = xr_strlen(g_android_lower_root);
             }
 #endif
+            #if defined(XR_PLATFORM_ANDROID)
+            Msg("* FS mount: %s -> %s", id, P->m_Path);
+            #endif
             Recurse(P->m_Path);
 #if defined(XR_PLATFORM_ANDROID)
             // Языки: русский -- на месте обычного архива локализации (патчи

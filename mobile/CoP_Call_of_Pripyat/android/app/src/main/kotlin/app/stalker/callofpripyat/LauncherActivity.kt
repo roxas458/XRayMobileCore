@@ -426,6 +426,15 @@ class LauncherActivity : Activity() {
         val state = files.state()
         LauncherLog.write("архивы игры: $state")
         if (state == GameFiles.State.OK) {
+            val problem = StartupFilesystem.prepare(this, resourceRoot())
+            if (problem != null) {
+                LauncherLog.write("FS preflight failed: $problem")
+                buildScreen()
+                status.text = if (ru()) "Ошибка файлов игры" else "Game filesystem error"
+                detail.text = problem
+                return
+            }
+            LauncherLog.write("FS preflight OK: ${resourceRoot()}")
             launchGame()
             return
         }

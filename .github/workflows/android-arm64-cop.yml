@@ -55,6 +55,8 @@ jobs:
           for lib in libmain.so libSDL2.so libopenal.so; do
             grep -Fx "lib/arm64-v8a/$lib" "$RUNNER_TEMP/apk-entries.txt"
           done
+          unzip -p "$apk" assets/startup/fsgame.ltx > "$RUNNER_TEMP/apk-fsgame.ltx"
+          cmp res/fsgame.ltx "$RUNNER_TEMP/apk-fsgame.ltx"
           # OpenAL must use SDL2, not directly link the crashing OpenSL backend.
           unzip -p "$apk" lib/arm64-v8a/libopenal.so > "$RUNNER_TEMP/libopenal.so"
           readelf -d "$RUNNER_TEMP/libopenal.so" > "$RUNNER_TEMP/openal-needed.txt"
