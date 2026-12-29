@@ -29,6 +29,8 @@
 #include "xr_input.h"
 #include <chrono>
 #include <thread>
+#include <future>
+#include <string>
 #include <atomic>
 
 #include "IGame_Level.h"
@@ -481,6 +483,7 @@ void CRenderDevice::ProcessFrame()
     const u64 t_move_begin = CPU::QPC();
     static xrmobile::MobilePerformanceProfiler mobileProfiler;
     static unsigned mobileSamples = 0;
+    static std::future<bool> mobileExport;
     static u64 mobilePreviousEnd = 0;
     const bool profiling = g_frame_profile && b_is_Active;
     if (!profiling) mobilePreviousEnd = 0;
@@ -488,14 +491,26 @@ void CRenderDevice::ProcessFrame()
     {
         string_path path;
         FS.update_path(path, "$app_data_root$", "mobile_performance.csv");
-        if (auto* out = std::fopen(path, "w"))
+        if (!mobileExport.valid() || mobileExport.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
-            const bool written = mobileProfiler.writeCsv(out);
-            const bool closed = std::fclose(out) == 0;
-            Msg("* Mobile profiler CSV: %s (%s)", path, written && closed ? "ok" : "failed");
+            if (mobileExport.valid())
+                Msg("* Previous mobile CSV export: %s", mobileExport.get() ? "ok" : "failed");
+            try
+            {
+                mobileExport = std::async(std::launch::async,
+                    [snapshot = mobileProfiler, filename = std::string(path)]() {
+                        try {
+                            auto* out = std::fopen(filename.c_str(), "w");
+                            if (!out) return false;
+                            bool written = false;
+                            try { written = snapshot.writeCsv(out); } catch (...) {}
+                            return std::fclose(out) == 0 && written;
+                        } catch (...) { return false; }
+                    });
+            }
+            catch (...) { Msg("! Mobile profiler: cannot start CSV export"); }
         }
-        else
-            Msg("! Mobile profiler: cannot open CSV %s", path);
+        else Msg("! Mobile profiler: previous export still running; capture discarded");
         mobileProfiler.reset();
         mobileSamples = 0;
     }
