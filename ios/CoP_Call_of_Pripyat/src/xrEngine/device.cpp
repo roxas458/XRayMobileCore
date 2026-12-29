@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #if defined(XR_PLATFORM_IOS)
 #include "MobilePerformanceProfiler.h"
+#include "AsyncProfileCsv.h"
 #endif
 #if defined(XR_PLATFORM_MOBILE)
 #if defined(XR_PLATFORM_MOBILE) || defined(XR_PLATFORM_LINUX)
@@ -611,13 +612,9 @@ void CRenderDevice::ProcessFrame()
                         summary.fps, summary.low1Fps, summary.p99Ms, unsigned(profiler.size()));
                     string_path csvPath;
                     FS.update_path(csvPath, "$app_data_root$", "ios_frame_profile.csv");
-                    if (auto* csv = std::fopen(csvPath, "w"))
-                    {
-                        const bool ok = profiler.writeCsv(csv);
-                        const int closed = std::fclose(csv);
-                        if (!ok || closed != 0) Msg("! iOS profile CSV write failed");
-                    }
-                    else Msg("! iOS profile CSV open failed");
+                    static xrmobile::AsyncProfileCsv writer;
+                    if (writer.takeFailure()) Msg("! iOS asynchronous CSV write failed");
+                    if (!writer.trySubmit(csvPath, profiler)) Msg("! iOS profile CSV queue busy; window skipped");
                     profiler.reset();
                     reportCount = 0;
                 }
