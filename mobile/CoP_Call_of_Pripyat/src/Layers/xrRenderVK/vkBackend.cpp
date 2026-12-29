@@ -1508,6 +1508,8 @@ void ts_write(vk_context& c, pcstr label)
 void gpu_frame_begin(vk_context& c)
 {
     vk_backend_data& b = B();
+    // Never reuse a previous result when this slot has no completed sample.
+    g_perf_gpu_ms = -1.f;
     if (!b.gpuFramePool)
         return;
     const u32 slot = HW.frameSlot;

@@ -27,8 +27,9 @@ namespace
 {
 u64 thread_cpu_ns()
 {
-    timespec ts;
-    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0)
+        return 0;
     return u64(ts.tv_sec) * 1000000000ull + u64(ts.tv_nsec);
 }
 
@@ -40,8 +41,9 @@ bool read_text(pcstr path, char* buf, size_t size)
     const size_t n = fread(buf, 1, size - 1, f);
     fclose(f);
     buf[n] = 0;
-    while (n && (buf[strlen(buf) - 1] == '\n' || buf[strlen(buf) - 1] == ' '))
-        buf[strlen(buf) - 1] = 0;
+    size_t end = n;
+    while (end && (buf[end - 1] == '\n' || buf[end - 1] == ' '))
+        buf[--end] = 0;
     return buf[0] != 0;
 }
 
@@ -76,6 +78,8 @@ struct summary
     double frame{}, wait{}, logic{}, render{}, tasks{}, cpu{}, gpu{};
     u32 slow{};
     u64 draws{}, polys{};
+    u32 textureMb{}, vramMb{}, bcTextures{};
+    u64 bcBytes{};
     string64 level{};
     Fvector pos{};
     bool paused{};
@@ -195,8 +199,8 @@ void report_system(const summary& s)
     }
     Msg("*   отрисовок %.0f, треугольников %.0f тыс. | текстуры %u МБ (BC распаковано: %u шт., %u МБ), видеопамять %u МБ | "
         "процесс %lld МБ, свободно в системе %lld МБ",
-        double(s.draws) / n, double(s.polys) / n / 1000.0, g_perf_tex_mb, g_perf_bc_textures.load(),
-        u32(g_perf_bc_bytes.load() >> 20), g_perf_vram_mb, rssMb, availMb);
+        double(s.draws) / n, double(s.polys) / n / 1000.0, s.textureMb, s.bcTextures,
+        u32(s.bcBytes >> 20), s.vramMb, rssMb, availMb);
 
     // Частоты ядер (МГц), один раз -- их потолок.
     const long cpus = std::clamp(sysconf(_SC_NPROCESSORS_CONF), 1L, 16L);
@@ -295,7 +299,7 @@ ENGINE_API void perf_report_frame(u64 frame, u64 wait, u64 logic, u64 render, u6
     if (tasks > sane)
         tasks = 0;
     const u64 cpuNow = thread_cpu_ns();
-    const u64 cpu = s_cpuPrev ? cpuNow - s_cpuPrev : 0;
+    const u64 cpu = s_cpuPrev && cpuNow >= s_cpuPrev ? cpuNow - s_cpuPrev : 0;
     s_cpuPrev = cpuNow;
     if (g_perf_report <= 0)
     {
@@ -361,6 +365,10 @@ ENGINE_API void perf_report_frame(u64 frame, u64 wait, u64 logic, u64 render, u6
     s.slow = w.slow;
     s.draws = w.draws;
     s.polys = w.polys;
+    s.textureMb = g_perf_tex_mb;
+    s.vramMb = g_perf_vram_mb;
+    s.bcTextures = g_perf_bc_textures.load();
+    s.bcBytes = g_perf_bc_bytes.load();
     xr_strcpy(s.level, g_pGameLevel ? g_pGameLevel->name().c_str() : "меню");
     s.pos = Device.vCameraPosition;
     s.paused = Device.Paused();
