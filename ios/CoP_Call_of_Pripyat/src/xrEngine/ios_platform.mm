@@ -759,27 +759,70 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
 {
     @autoreleasepool
     {
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+        NSString* external = [documents stringByAppendingPathComponent:@"GameData"];
         NSString* data = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Data"];
-        NSString* game = data;
-        // Отладочная сборка без данных (package_ipa.py --no-data): данные игры один раз кладутся в контейнер
-        // (Library/GameData, afcclient --container ... put), и при каждой переустановке передаётся только движок.
-        if (![NSFileManager.defaultManager fileExistsAtPath:[data stringByAppendingPathComponent:@"fsgame.ltx"]])
+        NSString* legacy = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
+            stringByAppendingPathComponent:@"GameData"];
+        [fm createDirectoryAtPath:external withIntermediateDirectories:YES attributes:nil error:nil];
+
+        // Keep bundled and legacy installations working; prefer complete user-supplied data.
+        auto missing = ^NSArray<NSString*>*(NSString* folder) {
+            NSMutableArray<NSString*>* result = [NSMutableArray array];
+            for (NSString* name in @[@"fsgame.ltx", @"resources/configs.db", @"resources/resources.db0",
+                    @"resources/resources.db1", @"resources/resources.db2", @"resources/resources.db3",
+                    @"resources/resources.db4", @"levels/levels.db0", @"levels/levels.db1", @"patches/xpatch_02.db"])
+            {
+                NSString* path = [folder stringByAppendingPathComponent:name];
+                NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
+                if (![fm isReadableFileAtPath:path] || ![attrs[NSFileType] isEqualToString:NSFileTypeRegular] ||
+                    [attrs[NSFileSize] unsignedLongLongValue] == 0)
+                    [result addObject:name];
+            }
+            return result;
+        };
+        NSString* game = nil;
+        UIWindow* setupWindow = nil;
+        UIWindow* previousWindow = UIApplication.sharedApplication.keyWindow;
+        while (!game)
         {
-            game = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
-                stringByAppendingPathComponent:@"GameData"];
-            NSLog(@"OpenXRay: no data in the bundle, using %@", game);
+            for (NSString* candidate in @[external, data, legacy])
+                if (missing(candidate).count == 0) { game = candidate; break; }
+            if (game) break;
+
+            if (!setupWindow)
+            {
+                setupWindow = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+                UIViewController* vc = [UIViewController new];
+                vc.view.backgroundColor = UIColor.blackColor;
+                setupWindow.rootViewController = vc;
+                setupWindow.windowLevel = UIWindowLevelAlert;
+                [setupWindow makeKeyAndVisible];
+            }
+            NSString* message = [NSString stringWithFormat:
+                @"Скопируйте ресурсы лицензионной игры 1.6.02 в Файлы → На iPhone → S.T.A.L.K.E.R. Call of Pripyat → GameData. Затем вернитесь и нажмите Проверить.\n\nCopy your original game data into Files → On My iPhone → S.T.A.L.K.E.R. Call of Pripyat → GameData, then tap Retry.\n\nMissing / отсутствуют:\n%@",
+                [missing(external) componentsJoinedByString:@"\n"]];
+            __block bool retry = false;
+            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Game data / Ресурсы игры"
+                message:message preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"Проверить / Retry" style:UIAlertActionStyleDefault
+                handler:^(UIAlertAction*) { retry = true; }]];
+            [setupWindow.rootViewController presentViewController:alert animated:NO completion:nil];
+            while (!retry || setupWindow.rootViewController.presentedViewController)
+                [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         }
-        NSString* descriptor = [game stringByAppendingPathComponent:@"fsgame.ltx"];
-        if (![NSFileManager.defaultManager isReadableFileAtPath:descriptor])
-            NSLog(@"OpenXRay filesystem: missing or unreadable descriptor %@", descriptor);
-        else
-            NSLog(@"OpenXRay filesystem: descriptor readable %@", descriptor);
+        if (setupWindow)
+        {
+            setupWindow.hidden = YES;
+            [previousWindow makeKeyWindow];
+        }
+        NSLog(@"OpenXRay filesystem: selected %@", game);
         NSString* root = prepare_resource_root(game);
         set_env("XRAY_APP_PATH", root);
 
         // Папка игрока: сохранения, user.ltx, раскладка, моды (gamedata) -- в «Документах» приложения, их видно
         // в «Файлах» («На iPhone» -> имя игры) и через Finder/iTunes, как папку «STALKER ...» в памяти Android.
-        NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
         [NSFileManager.defaultManager createDirectoryAtPath:[documents stringByAppendingPathComponent:@"gamedata"]
                                 withIntermediateDirectories:YES attributes:nil error:nil];
         set_env("XR_USER_ROOT", documents);
