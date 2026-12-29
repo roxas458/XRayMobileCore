@@ -54,7 +54,7 @@ if (ANDROID)
     set_target_properties(xr_3da PROPERTIES OUTPUT_NAME main)
 elseif (IOS)
     # SDL2main supplies main() -> UIApplicationMain -> SDL_main (ours).
-    target_link_libraries(xr_3da PRIVATE SDL2::SDL2main)
+    target_link_libraries(xr_3da PRIVATE SDL2::SDL2main iconv)
     target_sources(xr_3da PRIVATE ios_fs_names.cpp)
     target_link_libraries(xr_3da PRIVATE
         "-framework UIKit" "-framework Foundation" "-framework AVFoundation"

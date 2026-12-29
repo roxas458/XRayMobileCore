@@ -16,6 +16,10 @@ jobs:
   build:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 180
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/xray-ccache
+      CCACHE_MAXSIZE: 3G
+      CCACHE_COMPILERCHECK: content
     defaults:
       run:
         working-directory: ios/CoP_Call_of_Pripyat
@@ -26,21 +30,51 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install cmake==3.31.10 ninja
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+          command -v ccache >/dev/null || brew install ccache
+          ccache --version
           xcodebuild -version
+      - name: Toolchain identity
+        id: sdk
+        run: |
+          echo "version=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)-$(xcrun --sdk iphoneos --show-sdk-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: compiler-cache
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ios-ccache-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ios-ccache-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-
       - name: Fetch dependencies
         run: |
           bash ios/fetch_native_deps.sh
+      - uses: actions/cache@v4
+        id: static-cache
+        with:
+          path: ${{ runner.temp }}/xray-ios-deps/prefix
+          key: ios-static-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-${{ hashFiles('ios/CoP_Call_of_Pripyat/ios/fetch_native_deps.sh', 'ios/CoP_Call_of_Pripyat/ios/build_archive_libs_native.sh', 'ios/CoP_Call_of_Pripyat/cmake/ios.native.toolchain.cmake') }}
       - name: Build static dependencies
+        if: steps.static-cache.outputs.cache-hit != 'true'
         run: bash ios/build_archive_libs_native.sh
       - name: Configure
         run: bash ios/configure_native.sh
       - name: Compile
-        run: cmake --build build-ios-native --target xr_3da --parallel 3
+        run: |
+          jobs="$(sysctl -n hw.logicalcpu)"
+          if [ "$jobs" -gt 6 ]; then jobs=6; fi
+          cmake --build build-ios-native --target xr_3da --parallel "$jobs"
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats
+      - uses: actions/cache/save@v4
+        if: always() && steps.compiler-cache.outcome == 'success'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Package
         run: |
           mkdir -p dist
-          engine="$(find build-ios-native bin -type f -name StalkerMobile -print 2>/dev/null | head -n 1)"
-          test -n "$engine"
+          engine="bin/arm64/Release/StalkerMobile"
+          test -s "$engine"
           xcrun lipo "$engine" -verify_arch arm64
           python3 ios/package_ipa.py cop "$engine" . dist/XRayMobileCore-CoP.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
           python3 -m zipfile -t dist/XRayMobileCore-CoP.ipa
