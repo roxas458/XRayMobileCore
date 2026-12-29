@@ -41,7 +41,7 @@ jobs:
           mkdir -p dist
           engine="$(find build-ios-native bin -type f -name StalkerMobile -print 2>/dev/null | head -n 1)"
           test -n "$engine"
-          xcrun lipo -verify_arch arm64 "$engine"
+          xcrun lipo "$engine" -verify_arch arm64
           python3 ios/package_ipa.py cop "$engine" . dist/XRayMobileCore-CoP.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
           python3 -m zipfile -t dist/XRayMobileCore-CoP.ipa
       - uses: actions/upload-artifact@v4

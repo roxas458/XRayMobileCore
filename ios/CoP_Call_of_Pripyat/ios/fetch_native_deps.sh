@@ -18,7 +18,7 @@ tar -xf "$deps/mvk.tar" -C "$deps"
 mvk="$(find "$deps" -type f -path '*/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a' -print -quit)"
 test -n "$mvk"
 mvk="${mvk%/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a}"
-xcrun lipo -verify_arch arm64 "$mvk/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a"
+xcrun lipo "$mvk/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a" -verify_arch arm64
 sdkmanager="${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager"
 "$sdkmanager" "ndk;27.3.13750724"
 {
