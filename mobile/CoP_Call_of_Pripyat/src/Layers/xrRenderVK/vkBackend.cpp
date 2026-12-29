@@ -7189,6 +7189,21 @@ void vk_backend_shutdown()
     if (b.gpuFramePool)
         vkDestroyQueryPool(HW.device, b.gpuFramePool, nullptr);
     b.gpuFramePool = VK_NULL_HANDLE;
+    if (b.tsPool)
+        vkDestroyQueryPool(HW.device, b.tsPool, nullptr);
+    b.tsPool = VK_NULL_HANDLE;
+    if (b.occPool)
+        vkDestroyQueryPool(HW.device, b.occPool, nullptr);
+    b.occPool = VK_NULL_HANDLE;
+    for (u32 slot = 0; slot < CHW::FRAMES_IN_FLIGHT; ++slot)
+    {
+        b.tsCount[slot] = 0;
+        b.occCount[slot] = 0;
+        b.gpuFrameWritten[slot] = false;
+    }
+    b.tsAcc.clear();
+    b.tsFrames = 0;
+    for (auto& ms : b.tsCategoryMs) ms = 0.0;
     b.queries.clear();
     b.queriesWritten.clear();
     b.queryActive = -1;
