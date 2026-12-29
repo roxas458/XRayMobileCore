@@ -224,7 +224,35 @@ void CHW::CreateDevice(SDL_Window* window)
         return;
     }
     xr_vector<pcstr> instanceExtensions(extensionCount);
-    SDL_Vulkan_GetInstanceExtensions(m_window, &extensionCount, instanceExtensions.data());
+    if (!SDL_Vulkan_GetInstanceExtensions(m_window, &extensionCount, instanceExtensions.data()))
+    {
+        Log("! Vulkan: SDL instance extension query failed:", SDL_GetError());
+        return;
+    }
+    instanceExtensions.resize(extensionCount);
+#if defined(XR_PLATFORM_IOS)
+    VkInstanceCreateFlags portabilityFlags = 0;
+    u32 availableCount = 0;
+    if (vkEnumerateInstanceExtensionProperties(nullptr, &availableCount, nullptr) == VK_SUCCESS)
+    {
+        xr_vector<VkExtensionProperties> available(availableCount);
+        if (vkEnumerateInstanceExtensionProperties(nullptr, &availableCount, available.data()) == VK_SUCCESS)
+        {
+            for (const auto& ext : available)
+            {
+                if (xr_strcmp(ext.extensionName, "VK_KHR_portability_enumeration") != 0)
+                    continue;
+                bool present = false;
+                for (pcstr name : instanceExtensions)
+                    if (xr_strcmp(name, "VK_KHR_portability_enumeration") == 0) present = true;
+                if (!present) instanceExtensions.push_back("VK_KHR_portability_enumeration");
+                portabilityFlags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+                break;
+            }
+        }
+    }
+    Msg("* iOS Vulkan: portability enumeration flags %u", u32(portabilityFlags));
+#endif
 
     VkApplicationInfo application{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
     application.pApplicationName = Core.ApplicationTitle;
@@ -233,7 +261,10 @@ void CHW::CreateDevice(SDL_Window* window)
 
     VkInstanceCreateInfo instanceInfo{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
     instanceInfo.pApplicationInfo = &application;
-    instanceInfo.enabledExtensionCount = extensionCount;
+#if defined(XR_PLATFORM_IOS)
+    instanceInfo.flags = portabilityFlags;
+#endif
+    instanceInfo.enabledExtensionCount = u32(instanceExtensions.size());
     instanceInfo.ppEnabledExtensionNames = instanceExtensions.data();
     if (!vk_check(vkCreateInstance(&instanceInfo, nullptr, &instance), "vkCreateInstance"))
         return;
@@ -246,9 +277,15 @@ void CHW::CreateDevice(SDL_Window* window)
 
     // --- Видеочип и очередь ---
     u32 gpuCount = 0;
-    vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr);
+    if (!vk_check(vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr), "vkEnumeratePhysicalDevices(count)") || !gpuCount)
+    {
+        Log("! Vulkan: no physical devices enumerated");
+        return;
+    }
     xr_vector<VkPhysicalDevice> gpus(gpuCount);
-    vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data());
+    if (!vk_check(vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data()), "vkEnumeratePhysicalDevices(list)"))
+        return;
+    gpus.resize(gpuCount);
 
     for (VkPhysicalDevice candidate : gpus)
     {
