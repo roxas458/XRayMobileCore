@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstddef>
+#include <sstream>
+#include <locale>
+#include <iomanip>
 namespace xrmobile {
 struct FrameSample { double frameMs, simulationMs, renderWallMs, joinMs, pacingMs, renderWaitMs; };
 class MobilePerformanceProfiler {
@@ -13,12 +16,15 @@ public:
     void reset() noexcept { next_ = count_ = 0; }
     void push(FrameSample sample) noexcept {
         if (!std::isfinite(sample.frameMs) || sample.frameMs <= 0) return;
+        for (double value : {sample.simulationMs, sample.renderWallMs, sample.joinMs, sample.pacingMs, sample.renderWaitMs})
+            if (!std::isfinite(value) || value < 0) return;
         samples_[next_] = sample;
         next_ = (next_ + 1) % capacity;
         if (count_ < capacity) ++count_;
     }
     std::size_t size() const noexcept { return count_; }
     FrameSample at(std::size_t i) const noexcept {
+        if (i >= count_) return {};
         return samples_[(next_ + capacity - count_ + i) % capacity];
     }
     Summary summary() const {
@@ -41,8 +47,11 @@ public:
         if (!out || std::fputs("frame_ms,simulation_ms,render_wall_ms,join_ms,pacing_ms,render_wait_ms\n", out) < 0) return false;
         for (std::size_t i = 0; i < count_; ++i) {
             const auto v = at(i);
-            if (std::fprintf(out, "%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n", v.frameMs, v.simulationMs,
-                v.renderWallMs, v.joinMs, v.pacingMs, v.renderWaitMs) < 0) return false;
+            std::ostringstream line;
+            line.imbue(std::locale::classic());
+            line << std::fixed << std::setprecision(6) << v.frameMs << ',' << v.simulationMs << ','
+                 << v.renderWallMs << ',' << v.joinMs << ',' << v.pacingMs << ',' << v.renderWaitMs << '\n';
+            if (std::fputs(line.str().c_str(), out) < 0) return false;
         }
         return std::fflush(out) == 0;
     }

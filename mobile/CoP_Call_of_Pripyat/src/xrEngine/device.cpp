@@ -482,7 +482,21 @@ void CRenderDevice::ProcessFrame()
     static xrmobile::MobilePerformanceProfiler mobileProfiler;
     static unsigned mobileSamples = 0;
     const bool profiling = g_frame_profile && b_is_Active;
-    if (!profiling) { mobileProfiler.reset(); mobileSamples = 0; }
+    if (!profiling && mobileProfiler.size())
+    {
+        string_path path;
+        FS.update_path(path, "$app_data_root$", "mobile_performance.csv");
+        if (auto* out = std::fopen(path, "w"))
+        {
+            const bool written = mobileProfiler.writeCsv(out);
+            const bool closed = std::fclose(out) == 0;
+            Msg("* Mobile profiler CSV: %s (%s)", path, written && closed ? "ok" : "failed");
+        }
+        else
+            Msg("! Mobile profiler: cannot open CSV %s", path);
+        mobileProfiler.reset();
+        mobileSamples = 0;
+    }
 #endif
 
 #if defined(XR_PLATFORM_ANDROID)
