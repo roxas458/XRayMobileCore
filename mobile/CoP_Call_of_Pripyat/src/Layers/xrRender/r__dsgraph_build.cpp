@@ -881,7 +881,10 @@ void R_dsgraph_structure::build_subspace()
         return;
 #endif
     // Traverse sector/portal structure
-    PortalTraverser.traverse(Sectors[o.sector_id], o.view_frustum, o.view_pos, o.xform, o.portal_traverse_flags);
+    {
+        ZoneScopedN("Visibility portal traversal");
+        PortalTraverser.traverse(Sectors[o.sector_id], o.view_frustum, o.view_pos, o.xform, o.portal_traverse_flags);
+    }
 
     // Determine visibility for static geometry hierarchy
 #if 0
@@ -891,6 +894,7 @@ void R_dsgraph_structure::build_subspace()
 
     if (psDeviceFlags.test(rsDrawStatic))
     {
+        ZoneScopedN("Visibility static hierarchy");
         for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
         {
             CSector* sector = PortalTraverser.r_sectors[s_it];
@@ -935,7 +939,11 @@ void R_dsgraph_structure::build_subspace()
     if (collect_dynamic_any)
     {
         // Traverse object database
-        g_pGamePersistent->SpatialSpace.q_frustum(lstRenderables, o.spatial_traverse_flags, o.spatial_types, o.view_frustum);
+        {
+            ZoneScopedN("Visibility spatial frustum query");
+            g_pGamePersistent->SpatialSpace.q_frustum(lstRenderables, o.spatial_traverse_flags, o.spatial_types, o.view_frustum);
+            ZoneValue(lstRenderables.size());
+        }
 
         if (o.spatial_traverse_flags & ISpatial_DB::O_ORDERED) // this should be inside of query functions
         {

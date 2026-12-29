@@ -547,6 +547,10 @@ void CHW::CreateDevice(SDL_Window* window)
         }
     }
 #endif
+    // Capability audit only: do not enable or use new rendering paths yet.
+    Msg("* Vulkan GPU-driven capabilities (supported, not enabled): multiDrawIndirect=%u firstInstance=%u maxDrawIndirectCount=%u computeInvocations=%u",
+        unsigned(available.features.multiDrawIndirect), unsigned(available.features.drawIndirectFirstInstance),
+        unsigned(gpuProperties.limits.maxDrawIndirectCount), unsigned(gpuProperties.limits.maxComputeWorkGroupInvocations));
     enabled.features.independentBlend = available.features.independentBlend;
     enabled.features.fillModeNonSolid = available.features.fillModeNonSolid;
     // Точный счёт закрытых точек: движок сравнивает результат запроса с порогом,

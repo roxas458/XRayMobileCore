@@ -374,6 +374,8 @@ void render_sun::calculate()
                 dsgraph.o.view_pos = cull_COP[cascade_ind];
 
                 // Fill the database
+                ZoneScopedN("Sun cascade visibility build");
+                ZoneValue(cascade_ind);
                 dsgraph.build_subspace();
             }
         }
@@ -422,6 +424,8 @@ void render_sun::render()
                 !dsgraph.mapSorted.empty();
             if ((bNormal || bSpecial) && m_redraw_cascade[cascade_ind])
             {
+                ZoneScopedN("Sun cascade command recording");
+                ZoneValue(cascade_ind);
                 RImplementation.Target->phase_smap_direct(dsgraph.cmd_list, sun, cascade_ind);
                 dsgraph.cmd_list.set_xform_world(Fidentity);
                 dsgraph.cmd_list.set_xform_view(Fidentity);
