@@ -194,14 +194,25 @@ NSString* prepare_resource_root(NSString* data)
     return support;
 }
 
+void activate_audio_session()
+{
+    NSError* error = nil;
+    const BOOL active = [AVAudioSession.sharedInstance setActive:YES error:&error];
+    g_audio_interrupted = !active;
+    if (!active) NSLog(@"OpenXRay audio: activation failed: %@", error);
+    else NSLog(@"OpenXRay audio: session active");
+}
+
 void setup_audio_session()
 {
     AVAudioSession* session = AVAudioSession.sharedInstance;
     // Как на Android: звук игры слышен и в беззвучном режиме (там у медиа его нет); музыка игрока уже играет --
     // звучим вместе с ней, а не обрываем её.
     const AVAudioSessionCategoryOptions options = session.isOtherAudioPlaying ? AVAudioSessionCategoryOptionMixWithOthers : 0;
-    [session setCategory:AVAudioSessionCategoryPlayback withOptions:options error:nil];
-    [session setActive:YES error:nil];
+    NSError* error = nil;
+    if (![session setCategory:AVAudioSessionCategoryPlayback withOptions:options error:&error])
+        NSLog(@"OpenXRay audio: category failed: %@", error);
+    activate_audio_session();
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionInterruptionNotification
                                                     object:session
                                                      queue:nil
@@ -211,8 +222,7 @@ void setup_audio_session()
             g_audio_interrupted = true;
         else
         {
-            [AVAudioSession.sharedInstance setActive:YES error:nil];
-            g_audio_interrupted = false;
+            activate_audio_session();
         }
     }];
     // Уход в фон iOS оформляет как начало прерывания звука, а конца прерывания при возвращении не присылает: флаг
@@ -222,8 +232,7 @@ void setup_audio_session()
                                                     object:nil
                                                      queue:nil
                                                 usingBlock:^(NSNotification*) {
-        [AVAudioSession.sharedInstance setActive:YES error:nil];
-        g_audio_interrupted = false;
+        activate_audio_session();
     }];
 }
 
@@ -760,6 +769,11 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                 stringByAppendingPathComponent:@"GameData"];
             NSLog(@"OpenXRay: no data in the bundle, using %@", game);
         }
+        NSString* descriptor = [game stringByAppendingPathComponent:@"fsgame.ltx"];
+        if (![NSFileManager.defaultManager isReadableFileAtPath:descriptor])
+            NSLog(@"OpenXRay filesystem: missing or unreadable descriptor %@", descriptor);
+        else
+            NSLog(@"OpenXRay filesystem: descriptor readable %@", descriptor);
         NSString* root = prepare_resource_root(game);
         set_env("XRAY_APP_PATH", root);
 

@@ -181,7 +181,7 @@ def main():
     ap.add_argument('--strip', default=os.path.expanduser('~/ios/llvm/bin/llvm-strip'))
     a = ap.parse_args()
 
-    if not os.path.isfile(os.path.join(a.data, 'fsgame.ltx')):
+    if not a.no_data and not os.path.isfile(os.path.join(a.data, 'fsgame.ltx')):
         sys.exit(f'нет {a.data}/fsgame.ltx -- это не папка данных игры')
     icons = a.icons or os.path.join(HERE, 'res', a.game)
     app = f'Payload/{EXECUTABLE}.app/'
@@ -214,6 +214,13 @@ def main():
                 done += os.path.getsize(src)
                 if i % 500 == 0 or big_archive:
                     print(f'  {done / 2**30:5.2f} / {total / 2**30:.2f} ГБ  {rel}', flush=True)
+        with zipfile.ZipFile(tmp_out) as z:
+            required = [app + 'Info.plist', app + EXECUTABLE, app + 'Data/ios_args.txt']
+            if not a.no_data:
+                required.append(app + 'Data/fsgame.ltx')
+            for entry in required:
+                if z.getinfo(entry).file_size == 0:
+                    raise RuntimeError('Empty IPA entry: ' + entry)
         os.replace(tmp_out, a.out)
     print(f'готово: {a.out} ({os.path.getsize(a.out) / 2**30:.2f} ГБ)')
 
