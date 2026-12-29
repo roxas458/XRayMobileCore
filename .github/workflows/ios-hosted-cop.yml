@@ -25,13 +25,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
+        id: tools
+        timeout-minutes: 10
         run: |
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install cmake==3.31.10 ninja
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-          command -v ccache >/dev/null || brew install ccache
           echo "CCACHE_DIR=$RUNNER_TEMP/xray-ccache" >> "$GITHUB_ENV"
-          ccache --version
+          if command -v ccache >/dev/null; then
+            ccache --version
+            echo "ccache=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ccache=false" >> "$GITHUB_OUTPUT"
+            echo "ccache unavailable; continuing without compiler cache"
+          fi
           xcodebuild -version
       - name: Toolchain identity
         id: sdk
@@ -39,6 +46,7 @@ jobs:
           echo "version=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)-$(xcrun --sdk iphoneos --show-sdk-version)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         id: compiler-cache
+        if: steps.tools.outputs.ccache == 'true'
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ios-ccache-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -63,10 +71,10 @@ jobs:
           if [ "$jobs" -gt 6 ]; then jobs=6; fi
           cmake --build build-ios-native --target xr_3da --parallel "$jobs"
       - name: Compiler cache statistics
-        if: always()
+        if: always() && steps.tools.outputs.ccache == 'true'
         run: ccache --show-stats
       - uses: actions/cache/save@v4
-        if: always() && steps.compiler-cache.outcome == 'success'
+        if: always() && steps.tools.outputs.ccache == 'true' && steps.compiler-cache.outcome == 'success'
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
