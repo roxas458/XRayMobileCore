@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#if defined(XR_PLATFORM_IOS)
+#include "MobilePerformanceProfiler.h"
+#endif
 #if defined(XR_PLATFORM_MOBILE)
 #if defined(XR_PLATFORM_MOBILE) || defined(XR_PLATFORM_LINUX)
 #include <sys/resource.h>
@@ -590,6 +593,31 @@ void CRenderDevice::ProcessFrame()
             android_perf_frame(u64(workNs), u64(target));
             perf_report_frame(now - lastEnd, g_frame_wait_ticks, t_move_end - t_move_begin,
                 t_render_end - t_render_begin, now - t_render_end);
+#if defined(XR_PLATFORM_IOS)
+            // Opt-in baseline; no changes to simulation or render scheduling.
+            static xrmobile::MobilePerformanceProfiler profiler;
+            static unsigned reportCount = 0;
+            if (g_frame_profile && b_is_Active && !Paused() && g_pGameLevel && frameNs < 1e9)
+            {
+                const double toMs = qpcToNs / 1e6;
+                profiler.push({frameNs / 1e6, double(t_move_end - t_move_begin) * toMs,
+                    double(t_render_end - t_render_begin) * toMs, double(now - t_render_end) * toMs,
+                    0.0, waitNs / 1e6});
+                if (++reportCount == 600)
+                {
+                    const auto summary = profiler.summary();
+                    Msg("* iOS baseline: %.2f FPS | 1%% low %.2f | p99 %.2f ms | samples %u",
+                        summary.fps, summary.low1Fps, summary.p99Ms, unsigned(profiler.size()));
+                    profiler.reset();
+                    reportCount = 0;
+                }
+            }
+            else
+            {
+                profiler.reset();
+                reportCount = 0;
+            }
+#endif
 
             // Ровность кадров (frame_profile): распределение длины кадра за
             // 120 кадров и разбор каждого рывка -- кадра в полтора раза длиннее
