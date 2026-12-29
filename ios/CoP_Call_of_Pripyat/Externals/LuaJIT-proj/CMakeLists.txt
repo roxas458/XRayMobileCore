@@ -166,7 +166,10 @@ if (CMAKE_SYSROOT)
     list(APPEND TESTARCH_FLAGS "${CMAKE_C_COMPILE_OPTIONS_SYSROOT}${CMAKE_SYSROOT}")
 endif()
 if (IOS)
-    list(APPEND TESTARCH_FLAGS "-isysroot" "${CMAKE_OSX_SYSROOT}")
+    # On a hosted Intel Mac, the bare AppleClang driver defaults to x86_64.
+    # CMake passes -arch arm64 for the actual iPhoneOS target compilation,
+    # but this standalone preprocessor probe must pass it explicitly too.
+    list(APPEND TESTARCH_FLAGS "-arch" "arm64" "-isysroot" "${CMAKE_OSX_SYSROOT}")
 endif()
 
 execute_process(
@@ -180,6 +183,13 @@ if(NOT "${TESTARCH_ERROR}" STREQUAL "")
     message("TESTARCH_ERROR=${TESTARCH_ERROR}")
 endif()
 
+# Prefer the explicit iOS target rather than host macro detection.
+# A host-target mismatch previously generated x86_64 lj_vm.S and then
+# tried to assemble it for arm64, producing invalid call/jmp instructions.
+if (IOS AND NOT "${TESTARCH_OUTPUT}" MATCHES "#define LJ_TARGET_ARM64 1")
+    message(FATAL_ERROR "iOS LuaJIT target architecture probe did not resolve ARM64; inspect TESTARCH_FLAGS and TESTARCH_OUTPUT")
+endif()
+message(STATUS "LuaJIT target probe: ${TESTARCH_FLAGS}")
 if ("${TESTARCH_OUTPUT}" MATCHES "LJ_TARGET_X64")
     set(TARGET_LJARCH "x64")
 elseif ("${TESTARCH_OUTPUT}" MATCHES "LJ_TARGET_X86")
