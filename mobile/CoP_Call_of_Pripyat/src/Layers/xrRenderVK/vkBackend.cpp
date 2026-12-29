@@ -7192,9 +7192,12 @@ void vk_backend_shutdown()
     if (b.tsPool)
         vkDestroyQueryPool(HW.device, b.tsPool, nullptr);
     b.tsPool = VK_NULL_HANDLE;
-    if (b.occPool)
-        vkDestroyQueryPool(HW.device, b.occPool, nullptr);
-    b.occPool = VK_NULL_HANDLE;
+    // occPool is a non-owning alias of one of these two pools.
+    if (b.occPoolSamples)
+        vkDestroyQueryPool(HW.device, b.occPoolSamples, nullptr);
+    if (b.occPoolShaded && b.occPoolShaded != b.occPoolSamples)
+        vkDestroyQueryPool(HW.device, b.occPoolShaded, nullptr);
+    b.occPool = b.occPoolSamples = b.occPoolShaded = VK_NULL_HANDLE;
     for (u32 slot = 0; slot < CHW::FRAMES_IN_FLIGHT; ++slot)
     {
         b.tsCount[slot] = 0;
