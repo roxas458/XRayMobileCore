@@ -188,6 +188,13 @@ NSString* prepare_resource_root(NSString* data)
         }
         symlink(target.fileSystemRepresentation, link.fileSystemRepresentation);
     }
+    NSString* descriptor = [support stringByAppendingPathComponent:@"fsgame.ltx"];
+    NSString* defaultDescriptor = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/fsgame.ltx"];
+    if (![fm isReadableFileAtPath:descriptor] && [fm isReadableFileAtPath:defaultDescriptor])
+    {
+        if (symlink(defaultDescriptor.fileSystemRepresentation, descriptor.fileSystemRepresentation) != 0)
+            NSLog(@"OpenXRay: cannot mount default fsgame.ltx");
+    }
     // Mount bundled engine resources without modifying the player's original files.
     NSString* port = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/gamedata"];
     if ([fm fileExistsAtPath:port])
@@ -801,6 +808,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         [fm createDirectoryAtPath:external withIntermediateDirectories:YES attributes:nil error:nil];
 
         // Keep bundled and legacy installations working; prefer complete user-supplied data.
+        NSString* bundledDescriptor = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/fsgame.ltx"];
         auto missing = ^NSArray<NSString*>*(NSString* folder) {
             NSMutableArray<NSString*>* result = [NSMutableArray array];
             for (NSString* name in @[@"fsgame.ltx", @"resources/configs.db", @"resources/resources.db0",
@@ -808,6 +816,8 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                     @"resources/resources.db4", @"levels/levels.db0", @"levels/levels.db1", @"patches/xpatch_02.db"])
             {
                 NSString* path = [folder stringByAppendingPathComponent:name];
+                if ([name isEqualToString:@"fsgame.ltx"] && ![fm isReadableFileAtPath:path] && [fm isReadableFileAtPath:bundledDescriptor])
+                    path = bundledDescriptor;
                 NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
                 if (![fm isReadableFileAtPath:path] || ![attrs[NSFileType] isEqualToString:NSFileTypeRegular] ||
                     [attrs[NSFileSize] unsignedLongLongValue] == 0)

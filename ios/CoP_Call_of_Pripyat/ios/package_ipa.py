@@ -197,6 +197,12 @@ def main():
         files = [] if a.no_data else walk_data(a.data)
         port_files = walk_data(os.path.join(HERE, '..', 'res', 'gamedata')) if a.no_data and a.game == 'cop' else []
         if a.no_data and a.game == 'cop':
+            overlay = dict(port_files)
+            overlay.update(walk_data(os.path.join(HERE, '..', 'android', 'gamedata')))
+            port_files = sorted(overlay.items())
+            for required_file in ('configs/touch_layout_default.ltx', 'scripts/mobile_adapt.script'):
+                if required_file not in overlay:
+                    raise RuntimeError('Missing mobile resource: ' + required_file)
             for shader_dir in ('gl', 'gl_r1'):
                 if not any(rel.startswith('shaders/' + shader_dir + '/') for rel, _ in port_files):
                     raise RuntimeError('Missing mobile shaders: ' + shader_dir)
@@ -213,7 +219,20 @@ def main():
                     add_file(z, app + name, os.path.join(icons, name), compress=False)
             add_bytes(z, app + 'Data/ios_args.txt', (GAMES[a.game]['args'] + '\n').encode())
             for rel, src in port_files:
-                add_file(z, app + 'PortData/gamedata/' + rel, src)
+                if rel.startswith('configs/text/') and rel.endswith('.xml'):
+                    with open(src, 'rb') as f:
+                        raw = f.read()
+                    try:
+                        decoded = raw.decode('utf-8-sig')
+                    except UnicodeDecodeError:
+                        add_bytes(z, app + 'PortData/gamedata/' + rel, raw)
+                    else:
+                        import re
+                        match = re.search(r'encoding=["\']([^"\']+)["\']', decoded[:200], re.I)
+                        encoding = match.group(1) if match else 'utf-8'
+                        add_bytes(z, app + 'PortData/gamedata/' + rel, decoded.encode(encoding, errors='xmlcharrefreplace'))
+                else:
+                    add_file(z, app + 'PortData/gamedata/' + rel, src)
             if port_files:
                 add_file(z, app + 'PortData/fsgame.ltx', os.path.join(HERE, '..', 'res', 'fsgame.ltx'))
             done = 0
