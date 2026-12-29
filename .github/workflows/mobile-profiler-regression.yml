@@ -1,0 +1,10 @@
+name: Mobile profiler regression
+on:
+  workflow_dispatch:
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run standalone C++ tests
+        run: bash mobile/CoP_Call_of_Pripyat/tests/run_regression.sh
