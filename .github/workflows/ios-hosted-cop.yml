@@ -55,7 +55,7 @@ jobs:
       - name: Fetch dependencies
         run: |
           bash ios/fetch_native_deps.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: static-cache
         with:
           path: ${{ runner.temp }}/xray-ios-deps/prefix
@@ -63,6 +63,21 @@ jobs:
       - name: Build static dependencies
         if: steps.static-cache.outputs.cache-hit != 'true'
         run: bash ios/build_archive_libs_native.sh
+      - uses: actions/cache/save@v4
+        if: steps.static-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/xray-ios-deps/prefix
+          key: ${{ steps.static-cache.outputs.cache-primary-key }}
+      - name: Preflight
+        run: |
+          for script in ios/configure_native.sh ios/fetch_native_deps.sh ios/build_archive_libs_native.sh; do bash -n "$script"; done
+          python3 -m py_compile ios/package_ipa.py
+          test -d ios/res/cop
+          test -s ios/res/cop/Icon-60@2x.png
+          printf '#include <iconv.h>\nint main(void) { iconv_t c = iconv_open("UTF-8", "UTF-8"); return iconv_close(c); }\n' > "$RUNNER_TEMP/iconv-check.c"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 "$RUNNER_TEMP/iconv-check.c" -liconv -o "$RUNNER_TEMP/iconv-check"
+          xcrun lipo "$RUNNER_TEMP/iconv-check" -verify_arch arm64
       - name: Configure
         run: bash ios/configure_native.sh
       - name: Compile
@@ -72,9 +87,11 @@ jobs:
           cmake --build build-ios-native --target xr_3da --parallel "$jobs"
       - name: Compiler cache statistics
         if: always() && steps.tools.outputs.ccache == 'true'
+        continue-on-error: true
         run: ccache --show-stats
       - uses: actions/cache/save@v4
         if: always() && steps.tools.outputs.ccache == 'true' && steps.compiler-cache.outcome == 'success'
+        continue-on-error: true
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
@@ -84,7 +101,7 @@ jobs:
           engine="bin/arm64/Release/StalkerMobile"
           test -s "$engine"
           xcrun lipo "$engine" -verify_arch arm64
-          python3 ios/package_ipa.py cop "$engine" . dist/XRayMobileCore-CoP.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          IOS_STAMP_SDK=preserve IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)" python3 ios/package_ipa.py cop "$engine" . dist/XRayMobileCore-CoP.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
           python3 -m zipfile -t dist/XRayMobileCore-CoP.ipa
       - uses: actions/upload-artifact@v4
         with:
