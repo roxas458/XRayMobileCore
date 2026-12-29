@@ -1,0 +1,41 @@
+name: iOS ARM64 hosted IPA (experimental)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: ios/CoP_Call_of_Pripyat
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install cmake==3.31.10 ninja
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+      - name: Fetch dependencies
+        run: |
+          bash ios/fetch_native_deps.sh
+      - name: Build static dependencies
+        run: bash ios/build_archive_libs_native.sh
+      - name: Configure
+        run: bash ios/configure_native.sh
+      - name: Compile
+        run: cmake --build build-ios-native --target xr_3da --parallel 3
+      - name: Package
+        run: |
+          mkdir -p dist
+          engine="$(find build-ios-native bin -type f -name StalkerMobile -print 2>/dev/null | head -n 1)"
+          test -n "$engine"
+          xcrun lipo -verify_arch arm64 "$engine"
+          python3 ios/package_ipa.py cop "$engine" . dist/XRayMobileCore-CoP.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          python3 -m zipfile -t dist/XRayMobileCore-CoP.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XRayMobileCore-CoP-iOS-unsigned
+          path: ios/CoP_Call_of_Pripyat/dist/*.ipa
+          if-no-files-found: error
