@@ -3570,6 +3570,10 @@ void shading_rate_pass(VkCommandBuffer cmd, vk_backend_data::shading_rate_map::s
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, stage.layout, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cmd, stage.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushSize, push);
     vkCmdDraw(cmd, 3, 1, 0, 0);
+    ++imm().draws;
+    ++imm().otherDraws;
+    ++imm().pipelineBinds;
+    ++imm().descriptorBinds;
     HW.cmdEndRendering(cmd);
 }
 
@@ -6664,6 +6668,10 @@ void vk_backend_present(GLuint presentTarget)
         transform[7] = (!sameSize && g_vk_present_sharpen) ? 1.f / float(Device.dwHeight) : 0.f;
         vkCmdPushConstants(cmd, pass.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(transform), transform);
         vkCmdDraw(cmd, 3, 1, 0, 0);
+        ++c.draws;
+        ++c.otherDraws;
+        ++c.pipelineBinds;
+        ++c.descriptorBinds;
         if (HW.legacyRendering)
             vkCmdEndRenderPass(cmd);
         else
