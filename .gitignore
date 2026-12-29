@@ -1,0 +1,35 @@
+# Native build directories
+**/build-android/
+**/build-ios/
+**/build-ios15/
+**/cmake-build-*/
+**/CMakeFiles/
+**/CMakeCache.txt
+
+# Android / Gradle local outputs
+**/.gradle/
+**/.cxx/
+**/android/**/build/
+**/android/local.properties
+
+# Local packages and signing credentials
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+
+# Profiling output and crash dumps
+mobile_performance.csv
+*.log
+*.dmp
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+**/.idea/
+**/.vs/
+*.user
+*.swp
