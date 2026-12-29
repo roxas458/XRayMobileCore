@@ -589,6 +589,7 @@ void CRenderDevice::ProcessFrame()
             double target = std::clamp(period * 0.9, 8.3e6, 33.3e6);
             if (ps_fps_cap && ps_fps_cap_value > 0)
                 target = std::clamp(0.75e9 / double(ps_fps_cap_value), 4e6, 33.3e6);
+            const double pacingMs = double(s_cap_sleep_ns) / 1e6;
             s_cap_sleep_ns = 0;
             android_perf_frame(u64(workNs), u64(target));
             perf_report_frame(now - lastEnd, g_frame_wait_ticks, t_move_end - t_move_begin,
@@ -602,7 +603,7 @@ void CRenderDevice::ProcessFrame()
                 const double toMs = qpcToNs / 1e6;
                 profiler.push({frameNs / 1e6, double(t_move_end - t_move_begin) * toMs,
                     double(t_render_end - t_render_begin) * toMs, double(now - t_render_end) * toMs,
-                    0.0, waitNs / 1e6});
+                    pacingMs, waitNs / 1e6});
                 if (++reportCount == 600)
                 {
                     const auto summary = profiler.summary();

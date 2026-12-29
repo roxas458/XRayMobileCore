@@ -13,6 +13,10 @@
 #include <thread>
 
 #include <SDL.h>
+#if defined(XR_PLATFORM_IOS)
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
 
 ENGINE_API int g_perf_report = 10;
 ENGINE_API float g_perf_gpu_ms = -1.f;
@@ -84,7 +88,7 @@ struct summary
 
 struct thread_sample
 {
-    int tid;
+    u64 tid;
     u64 ticks;
     char name[20];
 };
@@ -96,6 +100,35 @@ u64 s_threadsPrevAt = 0;
 void sample_threads(xr_vector<thread_sample>& out)
 {
     out.clear();
+#if defined(XR_PLATFORM_IOS)
+    thread_act_array_t threads = nullptr;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS)
+        return;
+    for (mach_msg_type_number_t i = 0; i < count; ++i)
+    {
+        thread_basic_info_data_t info{};
+        mach_msg_type_number_t size = THREAD_BASIC_INFO_COUNT;
+        if (thread_info(threads[i], THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &size) == KERN_SUCCESS)
+        {
+            thread_sample sample{};
+            thread_identifier_info_data_t identity{};
+            mach_msg_type_number_t identitySize = THREAD_IDENTIFIER_INFO_COUNT;
+            if (thread_info(threads[i], THREAD_IDENTIFIER_INFO, reinterpret_cast<thread_info_t>(&identity), &identitySize) != KERN_SUCCESS)
+            {
+                mach_port_deallocate(mach_task_self(), threads[i]);
+                continue;
+            }
+            sample.tid = identity.thread_id;
+            sample.ticks = u64(info.user_time.seconds + info.system_time.seconds) * 1000000ull
+                + u64(info.user_time.microseconds + info.system_time.microseconds);
+            snprintf(sample.name, sizeof(sample.name), "t-%llu", static_cast<unsigned long long>(sample.tid));
+            out.push_back(sample);
+        }
+        mach_port_deallocate(mach_task_self(), threads[i]);
+    }
+    vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads), count * sizeof(thread_t));
+#else
     DIR* dir = opendir("/proc/self/task");
     if (!dir)
         return;
@@ -126,6 +159,7 @@ void sample_threads(xr_vector<thread_sample>& out)
         }
     }
     closedir(dir);
+#endif
 }
 
 // Частота и загрузка видеочипа: у каждого производителя свой файл, и большинство закрыто от приложений.
@@ -204,6 +238,17 @@ void report_system(const summary& s)
         double(s.draws) / n, double(s.polys) / n / 1000.0, g_perf_tex_mb, g_perf_bc_textures.load(),
         u32(g_perf_bc_bytes.load() >> 20), g_perf_vram_mb, rssMb, availMb);
 
+#if defined(XR_PLATFORM_IOS)
+    for (int level = 0; level < 2; ++level)
+    {
+        char key[64];
+        snprintf(key, sizeof(key), "hw.perflevel%d.logicalcpu", level);
+        int cores = 0;
+        size_t size = sizeof(cores);
+        if (sysctlbyname(key, &cores, &size, nullptr, 0) == 0)
+            Msg("* iOS CPU topology: performance level %d, logical cores %d", level, cores);
+    }
+#else
     // Частоты ядер (МГц), один раз -- их потолок.
     const long cpus = std::clamp(sysconf(_SC_NPROCESSORS_CONF), 1L, 16L);
     string256 freqs{};
@@ -244,6 +289,7 @@ void report_system(const summary& s)
     if (gpuLoadPath)
         read_text(gpuLoadPath, gpuLoad, sizeof(gpuLoad));
 
+#endif
     // Потоки процесса: доля одного ядра за окно, самые занятые.
     xr_vector<thread_sample> threads;
     sample_threads(threads);
@@ -252,13 +298,18 @@ void report_system(const summary& s)
     if (s_threadsPrevAt)
     {
         const double seconds = double(now - s_threadsPrevAt) / double(CPU::qpc_freq);
+#if defined(XR_PLATFORM_IOS)
+        const double hz = 1000000.0;
+#else
         const double hz = double(sysconf(_SC_CLK_TCK));
+#endif
         xr_vector<std::pair<double, pcstr>> load;
         for (const thread_sample& t : threads)
         {
             const auto prev = std::find_if(s_threadsPrev.begin(), s_threadsPrev.end(),
                 [&](const thread_sample& p) { return p.tid == t.tid; });
-            const u64 before = prev != s_threadsPrev.end() ? prev->ticks : 0;
+            if (prev == s_threadsPrev.end()) continue;
+            const u64 before = prev->ticks;
             const double percent = double(t.ticks - std::min(before, t.ticks)) / hz / seconds * 100.0;
             if (percent >= 5.0)
                 load.emplace_back(percent, t.name);
@@ -280,8 +331,12 @@ void report_system(const summary& s)
     s_threadsPrev.swap(threads);
     s_threadsPrevAt = now;
 
+ #if defined(XR_PLATFORM_IOS)
+    Msg("* iOS thread CPU time:%s (core residency unavailable)", busiest);
+#else
     Msg("*   нагрев: SoC %d C, запас %.2f | ядра, МГц:%s | видеочип: частота %s, загрузка %s | потоки:%s",
         android_soc_temp(), double(android_thermal_headroom()), freqs, gpuFreq, gpuLoad, busiest);
+#endif
 }
 } // namespace
 
