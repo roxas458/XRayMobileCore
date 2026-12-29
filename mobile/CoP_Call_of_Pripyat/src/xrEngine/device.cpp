@@ -481,7 +481,9 @@ void CRenderDevice::ProcessFrame()
     const u64 t_move_begin = CPU::QPC();
     static xrmobile::MobilePerformanceProfiler mobileProfiler;
     static unsigned mobileSamples = 0;
+    static u64 mobilePreviousEnd = 0;
     const bool profiling = g_frame_profile && b_is_Active;
+    if (!profiling) mobilePreviousEnd = 0;
     if (!profiling && mobileProfiler.size())
     {
         string_path path;
@@ -766,7 +768,11 @@ void CRenderDevice::ProcessFrame()
     {
         const u64 end = CPU::QPC();
         const double ms = 1000.0 / double(CPU::qpc_freq);
-        mobileProfiler.push({double(end - t_move_begin) * ms,
+        const u64 previousEnd = mobilePreviousEnd;
+        mobilePreviousEnd = end;
+        if (previousEnd && end > previousEnd)
+        {
+        mobileProfiler.push({double(end - previousEnd) * ms,
             double(t_move_end - t_move_begin) * ms,
             double(t_render_end - t_render_begin) * ms,
             double(mobileJoinEnd - t_render_end) * ms,
@@ -775,11 +781,13 @@ void CRenderDevice::ProcessFrame()
         if (++mobileSamples == 120)
         {
             const auto stats = mobileProfiler.summary();
-            Msg("* Mobile profiler (frame body): FPS %.2f | 1%% low %.2f | P99 %.2f ms",
+            Msg("* Mobile profiler (frame interval): FPS %.2f | 1%% low %.2f | P99 %.2f ms",
                 stats.fps, stats.low1Fps, stats.p99Ms);
             mobileSamples = 0;
         }
+        }
     }
+    else mobilePreviousEnd = 0;
 #endif
 }
 
