@@ -609,6 +609,15 @@ void CRenderDevice::ProcessFrame()
                     const auto summary = profiler.summary();
                     Msg("* iOS baseline: %.2f FPS | 1%% low %.2f | p99 %.2f ms | samples %u",
                         summary.fps, summary.low1Fps, summary.p99Ms, unsigned(profiler.size()));
+                    string_path csvPath;
+                    FS.update_path(csvPath, "$app_data_root$", "ios_frame_profile.csv");
+                    if (auto* csv = std::fopen(csvPath, "w"))
+                    {
+                        const bool ok = profiler.writeCsv(csv);
+                        const int closed = std::fclose(csv);
+                        if (!ok || closed != 0) Msg("! iOS profile CSV write failed");
+                    }
+                    else Msg("! iOS profile CSV open failed");
                     profiler.reset();
                     reportCount = 0;
                 }

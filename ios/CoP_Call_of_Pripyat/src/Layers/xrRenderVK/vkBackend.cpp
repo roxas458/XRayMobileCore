@@ -37,6 +37,7 @@ int g_vk_astc = 1; // 7.11: снова включено по просьбе по
 
 
 // Результаты последних vkAcquireNextImageKHR / vkQueuePresentKHR и счётчики (vk_backend_output_diag).
+static std::atomic<u64> auditDrawCommands{0};
 static std::atomic<int> g_diag_acquire_last{ 0 }, g_diag_present_last{ 0 };
 static std::atomic<u32> g_diag_acquire_sub{ 0 }, g_diag_present_sub{ 0 }, g_diag_lost{ 0 }, g_diag_presented{ 0 };
 static void vk_diag_acquire(VkResult r)
@@ -1636,6 +1637,7 @@ void frame_start()
 {
     vk_backend_data& b = B();
     CHW::FrameContext& frame = HW.frames[HW.frameSlot];
+    b.fenceTicks = 0;
     const u64 fenceStarted = CPU::QPC();
     vk_wait_fence(frame.fence, "ожидание кадра");
     frame_wait(b.fenceTicks, fenceStarted);
@@ -1657,7 +1659,6 @@ void frame_start()
     b.acquireTicks = 0;
     b.submitTicks = 0;
     b.presentTicks = 0;
-    b.fenceTicks = 0;
     b.queryIssued = 0;
     b.queryAnswered = 0;
     b.queryHidden = 0;
@@ -3559,6 +3560,7 @@ void shading_rate_pass(VkCommandBuffer cmd, vk_backend_data::shading_rate_map::s
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, stage.layout, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cmd, stage.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushSize, push);
     vkCmdDraw(cmd, 3, 1, 0, 0);
+    auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
     HW.cmdEndRendering(cmd);
 }
 
@@ -5788,12 +5790,16 @@ void vk_backend_draw(const vk_draw_desc& draw)
         }
         pvr_diag("отрисовка индексов: %u с %u, база %d", u32(draw.count), u32(draw.first), s32(draw.baseVertex));
         if (!(g_vk_exp & 8) && !exp_skip_draw(runtime))
+        {
             vkCmdDrawIndexed(cmd, draw.count, 1, draw.first, draw.baseVertex, 0);
+            auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     else if (!(g_vk_exp & 8) && !exp_skip_draw(runtime))
     {
         pvr_diag("отрисовка вершин: %u с %u", u32(draw.count), u32(draw.first));
         vkCmdDraw(cmd, draw.count, 1, draw.first, 0);
+        auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
     }
 
     ++c.draws;
@@ -6516,7 +6522,13 @@ void vk_backend_present(GLuint presentTarget)
         if (!vk_ok(quietResult, "vkQueueSubmit (без вывода)"))
             vk_fatal("vkQueueSubmit (без вывода)", -1); // ограждение кадра так и осталось бы неподнятым
 
-        HW.frameSlot = (HW.frameSlot + 1) % CHW::FRAMES_IN_FLIGHT;
+        const u64 recorded = auditDrawCommands.exchange(0, std::memory_order_relaxed);
+    if (g_vk_profile)
+        Msg("* Vulkan audit: recorded draw commands %llu; fence %.3f ms; acquire %.3f ms; submit %.3f ms; present/dispatch %.3f ms; async %d",
+            static_cast<unsigned long long>(recorded), double(b.fenceTicks)*1000.0/CPU::qpc_freq,
+            double(b.acquireTicks)*1000.0/CPU::qpc_freq, double(b.submitTicks)*1000.0/CPU::qpc_freq,
+            double(b.presentTicks)*1000.0/CPU::qpc_freq, int(g_vk_present_thread));
+    HW.frameSlot = (HW.frameSlot + 1) % CHW::FRAMES_IN_FLIGHT;
         ++b.frame;
         collect(false);
         vk_resources_frame_end();
@@ -6638,6 +6650,7 @@ void vk_backend_present(GLuint presentTarget)
         transform[7] = (!sameSize && g_vk_present_sharpen) ? 1.f / float(Device.dwHeight) : 0.f;
         vkCmdPushConstants(cmd, pass.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(transform), transform);
         vkCmdDraw(cmd, 3, 1, 0, 0);
+    auditDrawCommands.fetch_add(1, std::memory_order_relaxed);
         if (HW.legacyRendering)
             vkCmdEndRenderPass(cmd);
         else
