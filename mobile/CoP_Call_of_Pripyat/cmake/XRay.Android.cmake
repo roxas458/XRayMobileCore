@@ -65,6 +65,7 @@ FetchContent_Declare(SDL2
     PATCH_COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_SOURCE_DIR}/Externals/android-patches/SDL_androidgl.c"
         "<SOURCE_DIR>/src/video/android/SDL_androidgl.c"
+    OVERRIDE_FIND_PACKAGE
     EXCLUDE_FROM_ALL
 )
 
@@ -138,7 +139,15 @@ FetchContent_Declare(Theora
 set(_xray_saved_module_path "${CMAKE_MODULE_PATH}")
 set(CMAKE_MODULE_PATH "")
 
-FetchContent_MakeAvailable(SDL2 lzo OpenAL Ogg)
+FetchContent_MakeAvailable(SDL2)
+# OpenAL uses FindSDL2 (module mode); seed its legacy variables with the
+# already configured Android target, never a host SDL installation.
+set(SDL2_INCLUDE_DIR "${sdl2_SOURCE_DIR}/include" CACHE PATH "" FORCE)
+set(SDL2_LIBRARY SDL2::SDL2 CACHE STRING "" FORCE)
+set(SDL2_INCLUDE_DIRS "${sdl2_SOURCE_DIR}/include")
+set(SDL2_LIBRARIES SDL2::SDL2)
+set(SDL2_FOUND TRUE)
+FetchContent_MakeAvailable(lzo OpenAL Ogg)
 
 # libvorbis ships its own FindOgg.cmake and calls find_package(Ogg REQUIRED),
 # which would go looking for an installed libogg and fail. Its find_path() and
