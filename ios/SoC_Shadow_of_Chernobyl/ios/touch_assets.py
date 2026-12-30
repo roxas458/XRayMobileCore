@@ -414,6 +414,9 @@ def _draw_button_texture(pixels, side, name, gray=False):
                 fade = max(0.0, min(1.0, (61 - d) / 10.0))
                 if name == "ui_touch_btn_normal":
                     rgb = (23 + int(19 * fade), 33 + int(21 * fade), 43 + int(24 * fade))
+                    if gray:
+                        average = sum(rgb) // 3
+                        rgb = (average, average, average)
                     alpha = int((132 + 24 * fade) * max(0.0, min(1.0, (62 - d) / 3.0)))
                 elif name == "ui_touch_stick":
                     rgb, alpha = (25, 39, 52), 210
@@ -435,8 +438,10 @@ def _draw_button_texture(pixels, side, name, gray=False):
             _circle(pixels, side, cx, cy, 47, (6, 14, 22, 170), 2)
             _circle(pixels, side, cx - 6, cy - 8, 31, (122, 143, 159, 60), 2)
         else:
-            _circle(pixels, side, cx, cy, 57, (214, 224, 231, 215), 3)
-            _circle(pixels, side, cx, cy, 48, (5, 12, 20, 150), 1.5)
+            ring_alpha = 105 if name == "ui_touch_stick_zone" else 215
+            inner_alpha = 75 if name == "ui_touch_stick_zone" else 150
+            _circle(pixels, side, cx, cy, 57, (214, 224, 231, ring_alpha), 3)
+            _circle(pixels, side, cx, cy, 48, (5, 12, 20, inner_alpha), 1.5)
         return
 
     if name in ("ui_touch_btn_pressed", "ui_touch_btn_active"):
