@@ -3,6 +3,7 @@
 #include <vector>
 #include <chrono>
 #include <thread>
+#include <system_error>
 #include <mutex>
 #include <atomic>
 
@@ -36,6 +37,9 @@ void android_app_files_path(pstr out, size_t size, pcstr name)
     const size_t len = xr_strlen(root);
     strconcat(size, out, root, (len && root[len - 1] == '/') ? "" : "/", name);
 }
+std::mutex g_mem_detail_mutex;
+std::thread g_mem_detail_worker;
+std::atomic_bool g_mem_detail_running{ false };
 } // namespace
 
 // Возвращает системному аллокатору неиспользуемые страницы кучи.
@@ -114,12 +118,18 @@ ENGINE_API void android_poll_diag()
         {
             // Подробности собирает отдельный поток: smaps_rollup обходит таблицы страниц процесса на 1,6-2 ГБ -- 40-50 мс,
             // и они приходились на главный поток раз в 10 с (рывок кадра, разбор 9.11). Строку печатает сам поток.
-            static std::atomic_bool mem_detail_thread{ false };
-            if (!mem_detail_thread.exchange(true))
+            std::lock_guard<std::mutex> workerGuard(g_mem_detail_mutex);
+            if (!g_mem_detail_running.load(std::memory_order_acquire))
             {
-                detail_in_thread = true;
+                // Reap the completed thread before reusing its std::thread handle.
+                if (g_mem_detail_worker.joinable())
+                    g_mem_detail_worker.join();
+
                 const long lua_kb = GEnv.ScriptEngine ? GEnv.ScriptEngine->lua_memory_kb() : -1;
-                std::thread([avail_kb, rss_kb, swap_kb, lua_kb]() {
+                g_mem_detail_running.store(true, std::memory_order_release);
+                try
+                {
+                    g_mem_detail_worker = std::thread([avail_kb, rss_kb, swap_kb, lua_kb]() {
                     char detail[256]{};
                     {
                 long anon_kb = -1, file_kb = -1, shmem_kb = -1, pss_kb = -1;
@@ -174,8 +184,15 @@ ENGINE_API void android_poll_diag()
                     }
                     Msg("* Память: свободно в системе %ld МБ, игра занимает %ld МБ (в подкачке %ld МБ)%s", avail_kb / 1024,
                         rss_kb / 1024, swap_kb / 1024, detail);
-                    mem_detail_thread.store(false);
-                }).detach();
+                    g_mem_detail_running.store(false, std::memory_order_release);
+                    });
+                    detail_in_thread = true;
+                }
+                catch (const std::system_error& error)
+                {
+                    g_mem_detail_running.store(false, std::memory_order_release);
+                    Msg("! Android: не удалось запустить сбор подробной статистики памяти: %s", error.what());
+                }
             }
         }
         if (!detail_in_thread)
@@ -207,6 +224,15 @@ ENGINE_API void android_poll_diag()
     }
     fclose(f);
     unlink(path);
+}
+
+// Остановить и дождаться фонового сбора памяти до завершения журналирования и выгрузки xrEngine.
+ENGINE_API void android_shutdown_diag()
+{
+    std::lock_guard<std::mutex> workerGuard(g_mem_detail_mutex);
+    if (g_mem_detail_worker.joinable())
+        g_mem_detail_worker.join();
+    g_mem_detail_running.store(false, std::memory_order_release);
 }
 
 // Прошлый запуск: стек вылета из xr_events.log (прошлая сессия в нём; его пишет обработчик сигналов в log.cpp) или, если
