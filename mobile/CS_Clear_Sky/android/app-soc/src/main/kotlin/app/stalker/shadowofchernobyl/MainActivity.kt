@@ -258,7 +258,11 @@ class MainActivity : SDLActivity() {
         "-soc",
         "-nointro",
         "-nosplash",
-    )
+    ) + when (intent?.getStringExtra("xray_audio_mode")) {
+        "null" -> arrayOf("-audio-null")
+        "off" -> arrayOf("-nosound")
+        else -> emptyArray<String>()
+    }
 
     /**
      * App-private external storage, separate from app.stalker.clearsky's:

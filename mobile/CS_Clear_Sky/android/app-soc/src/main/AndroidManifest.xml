@@ -21,6 +21,7 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
     <application
+        android:gwpAsanMode="always"
         android:label="S.T.A.L.K.E.R. Shadow of Chernobyl"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

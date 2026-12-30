@@ -10,10 +10,12 @@ import java.io.IOException
  *
  * `assets/pack/manifest.txt`: первая строка -- `id<TAB>метка сборки`, дальше `путь<TAB>размер<TAB>режим`.
  * Режим `o` -- файл перезаписывается при каждой новой сборке (правки порта: gamedata, fsgame.ltx),
- * `k` -- архив игры (.db*): остаётся, если размер совпал (они не меняются и занимают ~5,7 ГБ).
+ * `k` -- архив игры (.db*): остаётся, если размер совпал (они не меняются и занимают несколько гигабайт).
  * Когда метка в `.pack_id` совпадает с меткой сборки, ничего не делается. Прерванная распаковка
  * продолжается с места остановки: готовые архивы пропускаются, недописанные лежат как `*.part`.
  * APK без папки pack (сборка для разработки) распаковки не требует -- данные кладутся через adb.
+ * Папка gamedata/ принадлежит приложению (моды игрока -- в общей папке): после распаковки из неё удаляется всё,
+ * чего нет в APK, иначе файл, убранный из новой сборки, остался бы от прежней и продолжал бы действовать.
  */
 class PackInstaller(private val context: Context, private val root: File) {
     class Entry(val path: String, val size: Long, val keep: Boolean)
@@ -100,13 +102,28 @@ class PackInstaller(private val context: Context, private val root: File) {
                 throw IOException("cannot rename ${part.name}")
             onProgress(Progress(done, total, e.path))
         }
+        removeStale()
         // Метку пересоздаём: чужой файл (данные перенесены из другого пакета) перезаписать нельзя, а удалить -- можно.
         marker.delete()
         marker.writeText(id)
     }
 
+    /** Удаляет из gamedata/ файлы, которых нет в APK (остались от прежней сборки или залиты вручную). */
+    private fun removeStale() {
+        val keep = entries.filter { it.path.startsWith("$GAMEDATA/") }.map { it.path }.toHashSet()
+        if (keep.isEmpty()) return
+        val base = File(root, GAMEDATA)
+        base.walkBottomUp().forEach { f ->
+            if (f == base) return@forEach
+            val rel = GAMEDATA + "/" + f.relativeTo(base).invariantSeparatorsPath
+            if (f.isFile && rel !in keep) f.delete()
+            else if (f.isDirectory) f.delete() // только пустые
+        }
+    }
+
     companion object {
         const val DIR = "pack"
+        private const val GAMEDATA = "gamedata"
         private const val SPARE_BYTES = 256L shl 20
     }
 }

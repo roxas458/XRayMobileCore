@@ -27,6 +27,21 @@ android {
     }
 
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+    val startupAssets = layout.buildDirectory.dir("generated/startupAssets")
+    sourceSets["main"].assets.srcDir(startupAssets)
+    val stageStartupAssets = tasks.register<Sync>("stageStartupAssets") {
+        from("../../res/fsgame.ltx") {
+            into("startup")
+        }
+        from("../../res/gamedata/shaders/gl") {
+            into("startup/shaders/gl")
+        }
+        from("../../res/gamedata/shaders/gl_r1") {
+            into("startup/shaders/gl_r1")
+        }
+        into(startupAssets)
+    }
+    tasks.named("preBuild").configure { dependsOn(stageStartupAssets) }
 
     buildTypes {
         release {
