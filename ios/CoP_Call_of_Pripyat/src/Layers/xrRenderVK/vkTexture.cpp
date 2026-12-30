@@ -406,6 +406,13 @@ std::shared_ptr<vk_tex_prepared> vk_texture_prepare(LPCSTR fRName, bool preview)
 
     IReader* S = FS.r_open(fn);
     R_ASSERT2_CURE(S, fn, { return nullptr; });
+#if defined(XR_PLATFORM_IOS)
+    struct ReaderGuard
+    {
+        IReader*& reader;
+        ~ReaderGuard() { if (reader) FS.r_close(reader); }
+    } readerGuard{S};
+#endif
     size_t img_size = S->length();
 
     gli::texture texture = vk_load_dds_safe((char*)S->pointer(), img_size);
@@ -610,6 +617,10 @@ std::shared_ptr<vk_tex_prepared> vk_texture_prepare(LPCSTR fRName, bool preview)
         P->levels = u32(texture.levels()) - skip;
         P->layers_faces = u32(texture.layers() * texture.faces());
 
+#if defined(XR_PLATFORM_IOS)
+        constexpr size_t decodedBudget = size_t(256) << 20;
+        size_t decodedBytes = 0;
+#endif
         // Все уровни, все грани куба: байты в том виде, в каком они уйдут в видеопамять.
         for (size_t layer = 0; layer < texture.layers(); ++layer)
         {
@@ -619,6 +630,33 @@ std::shared_ptr<vk_tex_prepared> vk_texture_prepare(LPCSTR fRName, bool preview)
                 {
                     const void* data = texture.data(layer, face, level);
                     size_t size = texture.size(level);
+#if defined(XR_PLATFORM_IOS)
+                    size_t needed = size;
+                    if (!astc_levels.empty())
+                        needed = astc_levels[(layer * texture.faces() + face) * (texture.levels() - skip) + (level - skip)].size();
+                    else if (format.bcDecode)
+                    {
+                        const auto le = texture.extent(level);
+                        const size_t w = size_t(std::max(le.x, 1)), h = size_t(std::max(le.y, 1));
+                        const size_t bpp = vk_bc_decoded_bpp(format.bcDecode);
+                        if (!bpp || w > decodedBudget / bpp / h)
+                            return nullptr;
+                        needed = w * h * bpp;
+                    }
+                    else if (format.unpack16 || format.expandRGB)
+                    {
+                        const size_t pixels = size / (format.unpack16 ? 2 : 3);
+                        if (pixels > decodedBudget / 4)
+                            return nullptr;
+                        needed = pixels * 4;
+                    }
+                    if (needed > decodedBudget - decodedBytes)
+                    {
+                        Msg("! iOS DDS: prepared texture exceeds budget: %s", fn);
+                        return nullptr;
+                    }
+                    decodedBytes += needed;
+#endif
                     xr_vector<u8>& out = P->data.emplace_back();
 #if defined(XR_PLATFORM_MOBILE)
                     if (!astc_levels.empty())
@@ -675,6 +713,7 @@ std::shared_ptr<vk_tex_prepared> vk_texture_prepare(LPCSTR fRName, bool preview)
     }
 
     FS.r_close(S);
+    S = nullptr;
 #if defined(XR_PLATFORM_MOBILE)
     vk_lite_store(fRName, *P);
 #endif
