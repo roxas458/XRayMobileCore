@@ -19,6 +19,20 @@
 // Считаем такой файл одноуровневым.
 static gli::texture vk_load_dds_safe(const char* data, size_t size)
 {
+#if defined(XR_PLATFORM_IOS)
+    if (!data || size < 128 || memcmp(data, "DDS ", 4) != 0)
+        return {};
+    u32 headerSize = 0, width = 0, height = 0, depth = 0;
+    memcpy(&headerSize, data + 4, 4);
+    memcpy(&height, data + 12, 4);
+    memcpy(&width, data + 16, 4);
+    memcpy(&depth, data + 24, 4);
+    if (headerSize != 124 || !width || !height || width > 16384 || height > 16384 || depth > 2048)
+    {
+        Msg("! iOS DDS: invalid or unsupported dimensions %u x %u x %u", width, height, depth);
+        return {};
+    }
+#endif
     if (size >= 128 && memcmp(data, "DDS ", 4) == 0)
     {
         u32 flags = 0, mips = 0;
@@ -290,6 +304,31 @@ static bool vk_astc_encode_all(const Tex& texture, size_t skip, u8 kind, bool sr
     if (!kind || kind == 4 || kind == 5 || vk_bc_decoded_bpp(kind) != 4)
         return false;
     levels.clear();
+    if (!texture.layers() || !texture.faces())
+        return false;
+    // Bound optional ASTC conversion scratch and retained output before allocating.
+    // Oversized textures retain the existing non-ASTC fallback.
+    constexpr size_t budget = size_t(96) << 20;
+    size_t scratch = 0, retained = 0;
+    for (size_t level = skip; level < texture.levels(); ++level)
+    {
+        const auto le = texture.extent(level);
+        const size_t w = size_t(std::max(le.x, 1)), h = size_t(std::max(le.y, 1));
+        if (w > budget / 4 / h)
+            return false;
+        scratch = std::max(scratch, w * h * 4);
+        const size_t blocks = ((w + 3) / 4) * ((h + 3) / 4);
+        const size_t bytes = blocks * 16;
+        if (bytes > budget || texture.layers() > budget / bytes ||
+            texture.faces() > budget / (bytes * texture.layers()))
+            return false;
+        const size_t total = bytes * texture.layers() * texture.faces();
+        if (total > budget - retained)
+            return false;
+        retained += total;
+    }
+    if (scratch > budget - retained)
+        return false;
     xr_vector<u8> rgba;
     for (size_t layer = 0; layer < texture.layers(); ++layer)
         for (size_t face = 0; face < texture.faces(); ++face)
@@ -893,7 +932,11 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     {
         st.started = true;
         const u32 cores = std::max(1u, std::thread::hardware_concurrency());
+#if defined(XR_PLATFORM_IOS)
+        const u32 workers = std::min(cores, 2u);
+#else
         const u32 workers = cores >= 8 ? 5 : (cores >= 6 ? 4 : 3);
+#endif
         for (u32 i = 0; i < workers; ++i)
             std::thread(pf_worker).detach();
     }
@@ -931,7 +974,11 @@ bool vk_texture_lite_warm(LPCSTR name)
     {
         st.started = true;
         const u32 cores = std::max(1u, std::thread::hardware_concurrency());
+#if defined(XR_PLATFORM_IOS)
+        const u32 workers = std::min(cores, 2u);
+#else
         const u32 workers = cores >= 8 ? 5 : (cores >= 6 ? 4 : 3);
+#endif
         for (u32 i = 0; i < workers; ++i)
             std::thread(pf_worker).detach();
     }
