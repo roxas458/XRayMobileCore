@@ -57,6 +57,12 @@ jobs:
           done
           unzip -p "$apk" assets/startup/fsgame.ltx > "$RUNNER_TEMP/apk-fsgame.ltx"
           cmp res/fsgame.ltx "$RUNNER_TEMP/apk-fsgame.ltx"
+          # Both renderer search roots and the Android-only R1 shader overlay must ship.
+          for shader in startup/shaders/gl/accum_base.ps startup/shaders/gl_r1/accum_base.ps startup/shaders/gl_r1/models_zoom.s; do
+            grep -Fx "assets/$shader" "$RUNNER_TEMP/apk-entries.txt"
+            unzip -p "$apk" "assets/$shader" > "$RUNNER_TEMP/shader-check.bin"
+            test -s "$RUNNER_TEMP/shader-check.bin"
+          done
           # OpenAL must use SDL2, not directly link the crashing OpenSL backend.
           unzip -p "$apk" lib/arm64-v8a/libopenal.so > "$RUNNER_TEMP/libopenal.so"
           readelf -d "$RUNNER_TEMP/libopenal.so" > "$RUNNER_TEMP/openal-needed.txt"

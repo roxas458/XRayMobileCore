@@ -16,8 +16,8 @@ android {
         minSdk = 28
         targetSdk = 34
 
-        versionCode = 34
-        versionName = "1.6.02.002.24 OBT"
+        versionCode = 35
+        versionName = "1.6.02.002.25 OBT"
 
         ndk {
             // The port targets one ABI on purpose; see CLAUDE.md.
@@ -34,11 +34,27 @@ android {
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs", "libs-native")
     val startupAssets = layout.buildDirectory.dir("generated/startupAssets")
     sourceSets["main"].assets.srcDir(startupAssets)
-    val stageStartupDescriptor = tasks.register<Copy>("stageStartupDescriptor") {
-        from("../../res/fsgame.ltx")
-        into(startupAssets.map { it.dir("startup") })
+
+    // The engine's renderer checks these paths before it can finish startup:
+    // gamedata/shaders/gl (Vulkan R2+) and gamedata/shaders/gl_r1 (Vulkan R1).
+    // Ship only the port's shader sources, never the multi-GB licensed game data.
+    // The Android-specific R1 overlay supplies the mobile scope shaders.
+    val stageStartupAssets = tasks.register<Sync>("stageStartupAssets") {
+        from("../../res/fsgame.ltx") {
+            into("startup")
+        }
+        from("../../res/gamedata/shaders/gl") {
+            into("startup/shaders/gl")
+        }
+        from("../../res/gamedata/shaders/gl_r1") {
+            into("startup/shaders/gl_r1")
+        }
+        from("../gamedata/shaders/gl_r1") {
+            into("startup/shaders/gl_r1")
+        }
+        into(startupAssets)
     }
-    tasks.named("preBuild").configure { dependsOn(stageStartupDescriptor) }
+    tasks.named("preBuild").configure { dependsOn(stageStartupAssets) }
 
     buildTypes {
         release {
