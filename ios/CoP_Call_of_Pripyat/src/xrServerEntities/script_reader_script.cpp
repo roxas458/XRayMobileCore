@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include <stdexcept>
+#include <cstring>
 
 #include "base_client_classes_wrappers.h"
 
@@ -16,7 +17,10 @@
 static inline void reader_need(IReader* self, size_t n)
 {
     if (self->elapsed() < 0 || n > size_t(self->elapsed()))
-        throw std::runtime_error("reader: чтение за концом данных (сохранение повреждено или не совпадает со скриптами)");
+    {
+        Msg("! Lua reader bounds: offset=%llu length=%llu requested=%llu", (unsigned long long)self->tell(), (unsigned long long)self->length(), (unsigned long long)n);
+        throw std::runtime_error("reader: read beyond end of data");
+    }
 }
 
 void CScriptReader::script_register(lua_State* luaState)
@@ -42,15 +46,17 @@ void CScriptReader::script_register(lua_State* luaState)
             .def("r_s16", +[](IReader* self) { reader_need(self, 2); return self->r_s16(); })
             .def("r_u8", +[](IReader* self) { reader_need(self, 1); return self->r_u8(); })
             .def("r_s8", +[](IReader* self) { reader_need(self, 1); return self->r_s8(); })
-            .def("r_float_q16", &IReader::r_float_q16)
-            .def("r_float_q8", &IReader::r_float_q8)
-            .def("r_angle16", &IReader::r_angle16)
-            .def("r_angle8", &IReader::r_angle8)
-            .def("r_dir", &IReader::r_dir)
-            .def("r_sdir", &IReader::r_sdir)
+            .def("r_float_q16", +[](IReader* self, float min, float max) { reader_need(self, 2); return self->r_float_q16(min, max); })
+            .def("r_float_q8", +[](IReader* self, float min, float max) { reader_need(self, 1); return self->r_float_q8(min, max); })
+            .def("r_angle16", +[](IReader* self) { reader_need(self, 2); return self->r_angle16(); })
+            .def("r_angle8", +[](IReader* self) { reader_need(self, 1); return self->r_angle8(); })
+            .def("r_dir", +[](IReader* self, Fvector& v) { reader_need(self, 2); self->r_dir(v); })
+            .def("r_sdir", +[](IReader* self, Fvector& v) { reader_need(self, 6); self->r_sdir(v); })
             .def("r_stringZ", +[](IReader* self)
             {
                 reader_need(self, 1);
+                if (!std::memchr(self->pointer(), 0, size_t(self->elapsed())))
+                    throw std::runtime_error("reader: unterminated string");
                 shared_str temp; // XXX: will the string be saved in shared memory?
                 self->r_stringZ(temp);
                 return temp.c_str();
