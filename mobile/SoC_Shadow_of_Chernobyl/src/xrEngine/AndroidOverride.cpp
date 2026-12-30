@@ -116,19 +116,16 @@ ENGINE_API void android_poll_diag()
             }
             fclose(s);
         }
-        // Подробности (3.11): RssAnon/RssFile, куча malloc, куча Lua, число карт памяти. Читать smaps_rollup и maps
-        // дорого (ядро обходит таблицы страниц), поэтому раз в 10 с, а не каждые 2.
+        // Подробности (3.11): RssAnon/RssFile, куча malloc, куча Lua и число карт памяти.
+        // smaps_rollup обходит таблицы страниц, поэтому тяжёлую часть собираем вне потока кадра.
         static u32 mem_detail = 0;
-        char detail[256]{};
         bool detail_in_thread = false;
         if (mem_detail++ % 5 == 0)
         {
-            // Подробности собирает отдельный поток: smaps_rollup обходит таблицы страниц процесса на 1,6-2 ГБ -- 40-50 мс,
-            // и они приходились на главный поток раз в 10 с (рывок кадра, разбор 9.11). Строку печатает сам поток.
             std::lock_guard<std::mutex> workerGuard(g_mem_detail_mutex);
             if (!g_mem_detail_running.load(std::memory_order_acquire))
             {
-                // Reap the completed thread before reusing its std::thread handle.
+                // Reap the completed worker before reusing its std::thread handle.
                 if (g_mem_detail_worker.joinable())
                     g_mem_detail_worker.join();
 
@@ -136,76 +133,86 @@ ENGINE_API void android_poll_diag()
                 g_mem_detail_running.store(true, std::memory_order_release);
                 try
                 {
-                    g_mem_detail_worker = std::thread([avail_kb, rss_kb, swap_kb, lua_kb]() {
-                    char detail[256]{};
-                    {
-                long anon_kb = -1, file_kb = -1, shmem_kb = -1, pss_kb = -1;
-                if (FILE* r = fopen("/proc/self/smaps_rollup", "rb"))
-                {
-                    char l[128];
-                    while (fgets(l, sizeof l, r))
-                    {
-                        if (sscanf(l, "Pss: %ld kB", &pss_kb) == 1)
-                            continue;
-                        // Эти ключи есть в smaps_rollup новых ядер; иначе -- /proc/self/status ниже.
-                        sscanf(l, "Rss_Anon: %ld kB", &anon_kb);
-                        sscanf(l, "Rss_File: %ld kB", &file_kb);
-                        sscanf(l, "Rss_Shmem: %ld kB", &shmem_kb);
-                    }
-                    fclose(r);
-                }
-                if (anon_kb < 0 || file_kb < 0)
-                {
-                    if (FILE* s2 = fopen("/proc/self/status", "rb"))
-                    {
-                        char l[128];
-                        while (fgets(l, sizeof l, s2))
+                    g_mem_detail_worker = std::thread([avail_kb, rss_kb, swap_kb, lua_kb] {
+                        long anon_kb = -1;
+                        long file_kb = -1;
+                        long shmem_kb = -1;
+                        long pss_kb = -1;
+
+                        if (FILE* r = fopen("/proc/self/smaps_rollup", "rb"))
                         {
-                            sscanf(l, "RssAnon: %ld kB", &anon_kb);
-                            sscanf(l, "RssFile: %ld kB", &file_kb);
-                            sscanf(l, "RssShmem: %ld kB", &shmem_kb);
+                            char l[128];
+                            while (fgets(l, sizeof l, r))
+                            {
+                                if (sscanf(l, "Pss: %ld kB", &pss_kb) == 1)
+                                    continue;
+                                sscanf(l, "Rss_Anon: %ld kB", &anon_kb);
+                                sscanf(l, "Rss_File: %ld kB", &file_kb);
+                                sscanf(l, "Rss_Shmem: %ld kB", &shmem_kb);
+                            }
+                            fclose(r);
                         }
-                        fclose(s2);
-                    }
-                }
-                // mallinfo2 есть с Android 13; на старых -- mallinfo (int, обрезается на 2 ГБ).
-                long heap_mb = -1;
-                using mallinfo2_fn = struct mallinfo2 (*)();
-                static const auto mi2 = reinterpret_cast<mallinfo2_fn>(dlsym(RTLD_DEFAULT, "mallinfo2"));
-                if (mi2)
-                    heap_mb = long(mi2().uordblks >> 20);
-                else
-                    heap_mb = long(unsigned(mallinfo().uordblks) >> 20);
-                long maps = 0;
-                if (FILE* m = fopen("/proc/self/maps", "rb"))
-                {
-                    char buf[16384];
-                    size_t n;
-                    while ((n = fread(buf, 1, sizeof buf, m)) > 0)
-                        for (size_t i = 0; i < n; ++i)
-                            maps += buf[i] == '\n';
-                    fclose(m);
-                }
-                snprintf(detail, sizeof detail, " | RssAnon %ld МБ, RssFile %ld МБ, Shmem %ld МБ, Pss %ld МБ, куча malloc %ld МБ, Lua %ld МБ, карт %ld",
-                    anon_kb / 1024, file_kb / 1024, shmem_kb / 1024, pss_kb / 1024, heap_mb, lua_kb / 1024, maps);
-                    }
-                    Msg("* Память: свободно в системе %ld МБ, игра занимает %ld МБ (в подкачке %ld МБ)%s", avail_kb / 1024,
-                        rss_kb / 1024, swap_kb / 1024, detail);
-                    g_mem_detail_running.store(false, std::memory_order_release);
+
+                        if (anon_kb < 0 || file_kb < 0)
+                        {
+                            if (FILE* s2 = fopen("/proc/self/status", "rb"))
+                            {
+                                char l[128];
+                                while (fgets(l, sizeof l, s2))
+                                {
+                                    sscanf(l, "RssAnon: %ld kB", &anon_kb);
+                                    sscanf(l, "RssFile: %ld kB", &file_kb);
+                                    sscanf(l, "RssShmem: %ld kB", &shmem_kb);
+                                }
+                                fclose(s2);
+                            }
+                        }
+
+                        // mallinfo2 exists on Android 13+; mallinfo is the fallback on older releases.
+                        long heap_mb = -1;
+                        using mallinfo2_fn = struct mallinfo2 (*)();
+                        static const auto mi2 = reinterpret_cast<mallinfo2_fn>(dlsym(RTLD_DEFAULT, "mallinfo2"));
+                        if (mi2)
+                            heap_mb = long(mi2().uordblks >> 20);
+                        else
+                            heap_mb = long(unsigned(mallinfo().uordblks) >> 20);
+
+                        long maps = 0;
+                        if (FILE* m = fopen("/proc/self/maps", "rb"))
+                        {
+                            char buf[16384];
+                            size_t n;
+                            while ((n = fread(buf, 1, sizeof buf, m)) > 0)
+                            {
+                                for (size_t i = 0; i < n; ++i)
+                                    maps += buf[i] == '\n';
+                            }
+                            fclose(m);
+                        }
+
+                        char detail[256]{};
+                        snprintf(detail, sizeof detail,
+                            " | RssAnon %ld МБ, RssFile %ld МБ, Shmem %ld МБ, Pss %ld МБ, куча malloc %ld МБ, Lua %ld МБ, карт %ld",
+                            anon_kb / 1024, file_kb / 1024, shmem_kb / 1024, pss_kb / 1024, heap_mb,
+                            lua_kb / 1024, maps);
+                        Msg("* Память: свободно в системе %ld МБ, игра занимает %ld МБ (в подкачке %ld МБ)%s",
+                            avail_kb / 1024, rss_kb / 1024, swap_kb / 1024, detail);
+                        g_mem_detail_running.store(false, std::memory_order_release);
                     });
                     detail_in_thread = true;
                 }
                 catch (const std::system_error& error)
                 {
                     g_mem_detail_running.store(false, std::memory_order_release);
-                    Msg("! Android: failed to start detailed memory diagnostics: %s", error.what());
+                    Msg("! Android: не удалось запустить сбор подробной статистики памяти: %s", error.what());
                 }
             }
-            }
         }
+
         if (!detail_in_thread)
-            Msg("* Память: свободно в системе %ld МБ, игра занимает %ld МБ (в подкачке %ld МБ)%s", avail_kb / 1024,
-                rss_kb / 1024, swap_kb / 1024, detail);
+            Msg("* Память: свободно в системе %ld МБ, игра занимает %ld МБ (в подкачке %ld МБ)",
+                avail_kb / 1024, rss_kb / 1024, swap_kb / 1024);
+
         // В кольцо событий -- раз в 10 с, чтобы не вытесняла спавн, частицы и постэффекты.
         static u32 mem_marks = 0;
         if (mem_marks++ % 5 == 0)
