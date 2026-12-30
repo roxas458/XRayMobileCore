@@ -238,6 +238,30 @@ def main():
                 with open(path, 'wb') as f:
                     f.write(b'DDS ' + header + pixels)
                 overlay[rel] = path
+            # The default style resolves these paths instead of legacy names.
+            for part, legacy in {
+                'btn_normal': 'ui_touch_btn_normal',
+                'btn_pressed': 'ui_touch_btn_pressed',
+                'btn_active': 'ui_touch_btn_active',
+                'stick_ring': 'ui_touch_joystick_ring',
+                'btn_normal_gray': 'ui_touch_btn_normal',
+                'stick_ring_gray': 'ui_touch_joystick_ring',
+            }.items():
+                rel = 'textures/ui/touch_styles/standard/' + part + '.dds'
+                overlay.setdefault(rel, overlay['textures/ui/' + legacy + '.dds'])
+            # Validate generated DDS headers and alpha before writing the IPA.
+            for rel, src in overlay.items():
+                if os.path.dirname(src) != tmp or not rel.endswith('.dds'):
+                    continue
+                with open(src, 'rb') as f:
+                    raw = f.read()
+                if len(raw) != 128 + 64 * 64 * 4 or raw[:4] != b'DDS ':
+                    raise RuntimeError('Invalid generated DDS: ' + rel)
+                if struct.unpack_from('<I', raw, 104)[0] != 0xff000000:
+                    raise RuntimeError('Missing DDS alpha mask: ' + rel)
+                alpha = raw[131::4]
+                if min(alpha) != 0 or max(alpha) == 0:
+                    raise RuntimeError('Invalid DDS alpha pixels: ' + rel)
             port_files = sorted(overlay.items())
             for required_file in ('configs/touch_layout_default.ltx', 'scripts/mobile_adapt.script'):
                 if required_file not in overlay:
