@@ -150,6 +150,68 @@ def walk_data(root):
     return out
 
 
+def validate_game_data(game, root):
+    """Fail early when the selected retail game-data folder is incomplete."""
+    if game == 'cop':
+        required = [
+            'fsgame.ltx', 'resources/configs.db',
+            'resources/resources.db0', 'resources/resources.db1', 'resources/resources.db2',
+            'resources/resources.db3', 'resources/resources.db4',
+            'levels/levels.db0', 'levels/levels.db1', 'patches/xpatch_02.db',
+        ]
+    elif game == 'cs':
+        required = [
+            'fsgame.ltx', 'resources/configs.db',
+            'resources/resources.db0', 'resources/resources.db1', 'resources/resources.db2',
+            'levels/levels.db0', 'levels/levels.db1', 'levels/levels.db2',
+            'patches/xpatch_04.db', 'patches/xpatch_05.db', 'patches/xpatch_07.db',
+            'patches/xpatch_08.db', 'patches/xpatch_10.db',
+        ]
+    else:
+        required = ['fsgame.ltx']
+        required.extend('gamedata.db%d' % i for i in range(10))
+        required.extend('gamedata.db' + suffix for suffix in ('a', 'b', 'c', 'd'))
+
+    missing = [
+        relative for relative in required
+        if not os.path.isfile(os.path.join(root, *relative.split('/')))
+        or os.path.getsize(os.path.join(root, *relative.split('/'))) == 0
+    ]
+
+    if game == 'cs':
+        patches = os.path.join(root, 'patches')
+        has_patch03 = any(
+            name.lower().startswith('xpatch_03') and name.lower().endswith('.db')
+            and os.path.isfile(os.path.join(patches, name))
+            and os.path.getsize(os.path.join(patches, name)) > 0
+            for name in os.listdir(patches) if os.path.isdir(patches)
+        )
+        if not has_patch03:
+            missing.append('patches/xpatch_03*.db')
+
+    if game in ('cop', 'cs'):
+        localization = os.path.join(root, 'localization')
+        has_localization = False
+        if os.path.isdir(localization):
+            for directory, _subdirs, names in os.walk(localization, followlinks=True):
+                if any(
+                    name.lower().endswith('.db')
+                    and os.path.isfile(os.path.join(directory, name))
+                    and os.path.getsize(os.path.join(directory, name)) > 0
+                    for name in names
+                ):
+                    has_localization = True
+                    break
+        if not has_localization:
+            missing.append('localization/<language>/*.db')
+
+    if missing:
+        version = {'cop': 'Call of Pripyat 1.6.02', 'cs': 'Clear Sky 1.5.10',
+                   'soc': 'Shadow of Chernobyl 1.0006'}[game]
+        raise SystemExit('Incomplete %s game data in %s. Missing or empty:\n  %s' %
+                         (version, root, '\n  '.join(missing)))
+
+
 def add_file(z, arc, src, mode=0o644, compress=True):
     info = zipfile.ZipInfo.from_file(src, arc)
     info.external_attr = (0o100000 | mode) << 16
@@ -183,6 +245,8 @@ def main():
 
     if not a.no_data and not os.path.isfile(os.path.join(a.data, 'fsgame.ltx')):
         sys.exit(f'нет {a.data}/fsgame.ltx -- это не папка данных игры')
+    if not a.no_data:
+        validate_game_data(a.game, a.data)
     icons = a.icons or os.path.join(HERE, 'res', a.game)
     app = f'Payload/{EXECUTABLE}.app/'
 
