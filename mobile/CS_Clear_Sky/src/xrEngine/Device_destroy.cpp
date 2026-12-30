@@ -1,10 +1,14 @@
 #include "stdafx.h"
 
 #include "Render.h"
+#include "device.h"
 #include "xr_input.h"
 
 void CRenderDevice::Destroy()
 {
+#if defined(XR_PLATFORM_ANDROID)
+    StopParallelFrameThread();
+#endif
     if (!b_is_Ready)
         return;
 
