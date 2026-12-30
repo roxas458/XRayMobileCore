@@ -71,6 +71,25 @@ UIViewController* top_view_controller()
     return vc;
 }
 
+[[noreturn]] void fatal_error_and_exit(NSString* title, NSString* message)
+{
+    UIWindow* errorWindow = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIViewController* errorController = [UIViewController new];
+    errorController.view.backgroundColor = UIColor.blackColor;
+    errorWindow.rootViewController = errorController;
+    errorWindow.windowLevel = UIWindowLevelAlert;
+    [errorWindow makeKeyAndVisible];
+
+    UIAlertController* errorAlert = [UIAlertController alertControllerWithTitle:title
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [errorAlert addAction:[UIAlertAction actionWithTitle:@"Закрыть / Close" style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction*) { _exit(EXIT_FAILURE); }]];
+    [errorController presentViewController:errorAlert animated:NO completion:nil];
+    while (true)
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode
+            beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+}
+
 // zip без сжатия (журналы небольшие): локальные заголовки, центральный каталог, CRC-32 своей таблицей.
 uint32_t crc32_update(uint32_t crc, const uint8_t* p, size_t n)
 {
@@ -177,6 +196,7 @@ NSString* prepare_resource_root(NSString* data)
         if (lstat(path.fileSystemRepresentation, &itemStat) == 0 && S_ISLNK(itemStat.st_mode))
             unlink(path.fileSystemRepresentation);
     }
+    NSMutableArray<NSString*>* resourceLinkFailures = [NSMutableArray array];
     for (NSString* name in [fm contentsOfDirectoryAtPath:data error:nil])
     {
         if ([name isEqualToString:@"ios_args.txt"])
@@ -188,17 +208,31 @@ NSString* prepare_resource_root(NSString* data)
             NSLog(@"OpenXRay: %@ already exists as a real file, bundle copy not linked", link);
             continue;
         }
-        symlink(target.fileSystemRepresentation, link.fileSystemRepresentation);
+        if (symlink(target.fileSystemRepresentation, link.fileSystemRepresentation) != 0)
+        {
+            const int linkError = errno;
+            [resourceLinkFailures addObject:[NSString stringWithFormat:@"%@ (errno %d)", name, linkError]];
+        }
     }
+    if (resourceLinkFailures.count)
+        fatal_error_and_exit(@"Game resources / Ресурсы игры",
+            [NSString stringWithFormat:@"Не удалось подключить игровые файлы: %@. Освободите место и переустановите IPA.\n\nCould not mount game files: %@. Free storage and reinstall the IPA.",
+                [resourceLinkFailures componentsJoinedByString:@", "],
+                [resourceLinkFailures componentsJoinedByString:@", "]]);
     NSString* descriptor = [support stringByAppendingPathComponent:@"fsgame.ltx"];
     NSString* defaultDescriptor = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/fsgame.ltx"];
     if (![fm isReadableFileAtPath:descriptor] && [fm isReadableFileAtPath:defaultDescriptor])
     {
         if (symlink(defaultDescriptor.fileSystemRepresentation, descriptor.fileSystemRepresentation) != 0)
-            NSLog(@"OpenXRay: cannot mount default fsgame.ltx");
+            fatal_error_and_exit(@"Game resources / Ресурсы игры",
+                @"Не удалось подключить PortData/fsgame.ltx. Переустановите IPA.\n\nCould not mount PortData/fsgame.ltx. Reinstall the IPA.");
     }
     // Mount bundled engine resources without modifying the player's original files.
     NSString* port = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/gamedata"];
+    BOOL portIsDirectory = NO;
+    if (![fm fileExistsAtPath:port isDirectory:&portIsDirectory] || !portIsDirectory)
+        fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+            @"В IPA отсутствует PortData/gamedata. Переустановите IPA.\n\nPortData/gamedata is missing from this IPA. Reinstall it.");
     if ([fm fileExistsAtPath:port])
     {
         NSString* merged = [support stringByAppendingPathComponent:@"gamedata"];
@@ -216,7 +250,9 @@ NSString* prepare_resource_root(NSString* data)
             if (rename(merged.fileSystemRepresentation, backup.fileSystemRepresentation) == 0)
                 [sources addObject:backup];
             else
-                NSLog(@"OpenXRay: cannot preserve existing gamedata at %@ (errno=%d)", merged, errno);
+                fatal_error_and_exit(@"Game resources / Ресурсы игры",
+                    [NSString stringWithFormat:@"Не удалось сохранить существующую папку %@ (errno %d). Данные не удалены.\n\nCould not preserve existing folder %@ (errno %d). No user data was deleted.",
+                        merged, errno, merged, errno]);
         }
 
         // Include previously preserved user directories on every launch.
@@ -233,7 +269,9 @@ NSString* prepare_resource_root(NSString* data)
         [fm removeItemAtPath:generated error:nil];
         NSError* directoryError = nil;
         if (![fm createDirectoryAtPath:generated withIntermediateDirectories:YES attributes:nil error:&directoryError])
-            NSLog(@"OpenXRay: cannot create port staging directory %@: %@", generated, directoryError);
+            fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                [NSString stringWithFormat:@"Не удалось создать временную папку ресурсов: %@.\n\nCould not create PortData staging directory: %@.",
+                    directoryError, directoryError]);
 
         for (NSString* source in sources)
         {
@@ -256,7 +294,9 @@ NSString* prepare_resource_root(NSString* data)
                         [fm removeItemAtPath:dest error:nil];
                     NSError* createError = nil;
                     if (![fm createDirectoryAtPath:dest withIntermediateDirectories:YES attributes:nil error:&createError])
-                        NSLog(@"OpenXRay: cannot create port directory %@: %@", dest, createError);
+                        fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                            [NSString stringWithFormat:@"Не удалось создать папку %@: %@.\n\nCould not create PortData directory %@: %@.",
+                                dest, createError, dest, createError]);
                     continue;
                 }
 
@@ -265,15 +305,18 @@ NSString* prepare_resource_root(NSString* data)
                 NSError* parentError = nil;
                 if (![fm createDirectoryAtPath:dest.stringByDeletingLastPathComponent
                     withIntermediateDirectories:YES attributes:nil error:&parentError])
-                    NSLog(@"OpenXRay: cannot create port parent for %@: %@", rel, parentError);
+                    fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                        [NSString stringWithFormat:@"Не удалось создать папку для ресурса %@: %@.\n\nCould not create PortData parent for %@: %@.",
+                            rel, parentError, rel, parentError]);
 
                 if (symlink(target.fileSystemRepresentation, dest.fileSystemRepresentation) != 0)
                 {
                     const int linkError = errno;
                     NSError* copyError = nil;
                     if (![fm copyItemAtPath:target toPath:dest error:&copyError])
-                        NSLog(@"OpenXRay: cannot mount port file %@ (symlink errno=%d, copy error=%@)",
-                            rel, linkError, copyError);
+                        fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                            [NSString stringWithFormat:@"Не удалось подключить ресурс %@ (symlink errno=%d, copy error=%@).\n\nCould not mount PortData file %@ (symlink errno=%d, copy error=%@).",
+                                rel, linkError, copyError, rel, linkError, copyError]);
                 }
             }
         }
@@ -285,13 +328,19 @@ NSString* prepare_resource_root(NSString* data)
             const int linkError = errno;
             NSError* moveError = nil;
             if (![fm moveItemAtPath:generated toPath:merged error:&moveError])
-                NSLog(@"OpenXRay: cannot mount merged gamedata %@: symlink errno=%d, move error=%@",
-                    merged, linkError, moveError);
+                fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                    [NSString stringWithFormat:@"Не удалось смонтировать gamedata %@ (symlink errno=%d, move error=%@).\n\nCould not mount merged gamedata %@ (symlink errno=%d, move error=%@).",
+                        merged, linkError, moveError, merged, linkError, moveError]);
             else
                 NSLog(@"OpenXRay: bundled port resources mounted as a real directory");
         }
         else
             NSLog(@"OpenXRay: bundled port resources mounted");
+
+        BOOL mergedIsDirectory = NO;
+        if (![fm fileExistsAtPath:merged isDirectory:&mergedIsDirectory] || !mergedIsDirectory)
+            fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                @"Не удалось смонтировать папку gamedata. Переустановите IPA.\n\nThe merged gamedata directory could not be mounted. Reinstall the IPA.");
     }
     // Резервное копирование iCloud здесь ни к чему: всё восстановимо из бандла.
     NSURL* url = [NSURL fileURLWithPath:support isDirectory:YES];
@@ -892,22 +941,8 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
             ![gameCode isEqualToString:@"cop"])
         {
             NSLog(@"OpenXRay fatal: cannot identify game build (bundleID=%@, appName=%@)", bundleID, appName);
-            UIWindow* errorWindow = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-            UIViewController* errorController = [UIViewController new];
-            errorController.view.backgroundColor = UIColor.blackColor;
-            errorWindow.rootViewController = errorController;
-            errorWindow.windowLevel = UIWindowLevelAlert;
-            [errorWindow makeKeyAndVisible];
-
-            UIAlertController* errorAlert = [UIAlertController alertControllerWithTitle:@"Game identity / Версия игры"
-                message:@"Не удалось определить игру. В IPA отсутствует корректный Data/ios_args.txt, а Bundle ID не распознан. Переустановите IPA этой игры.\n\nCould not identify this game build. The IPA has no valid Data/ios_args.txt and its Bundle ID is unknown. Reinstall the correct game IPA."
-                preferredStyle:UIAlertControllerStyleAlert];
-            [errorAlert addAction:[UIAlertAction actionWithTitle:@"Закрыть / Close" style:UIAlertActionStyleDestructive
-                handler:^(UIAlertAction*) { _exit(EXIT_FAILURE); }]];
-            [errorController presentViewController:errorAlert animated:NO completion:nil];
-            while (true)
-                [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode
-                    beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+            fatal_error_and_exit(@"Game identity / Версия игры",
+                @"Не удалось определить игру. В IPA отсутствует корректный Data/ios_args.txt, а Bundle ID не распознан. Переустановите IPA этой игры.\n\nCould not identify this game build. The IPA has no valid Data/ios_args.txt and its Bundle ID is unknown. Reinstall the correct game IPA.");
         }
         NSLog(@"OpenXRay GameData preflight: game=%@ bundleID=%@ appName=%@", gameCode, bundleID, appName);
 

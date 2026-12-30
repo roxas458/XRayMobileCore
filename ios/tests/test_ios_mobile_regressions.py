@@ -52,6 +52,14 @@ class IOSMobileRegressionTests(unittest.TestCase):
         self.assertIn("IOS_STAMP_SDK=26.0 IOS_SDK_VERSION=", content)
         self.assertNotIn("IOS_STAMP_SDK=preserve", content)
 
+    def test_resource_mount_checks_and_preserves_existing_gamedata(self):
+        source = (ROOT / "src/xrEngine/ios_platform.mm").read_text(encoding="utf-8")
+        self.assertIn("lstat(path.fileSystemRepresentation", source)
+        self.assertIn("rename(merged.fileSystemRepresentation, backup.fileSystemRepresentation)", source)
+        self.assertIn("resourceLinkFailures", source)
+        self.assertIn("fatal_error_and_exit", source)
+        self.assertIn("PortData/gamedata is missing", source)
+
     def test_alpha_blending_never_overflows_bgra8(self):
         rng = random.Random(20261231)
         for _ in range(12000):
