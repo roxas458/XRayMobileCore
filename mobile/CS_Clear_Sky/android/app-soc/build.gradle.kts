@@ -32,6 +32,8 @@ android {
     val stageStartupAssets = tasks.register<Sync>("stageStartupAssets") {
         from("../../res/fsgame_soc.ltx") {
             into("startup")
+            // The engine and APK verification expect the runtime name fsgame.ltx.
+            rename { "fsgame.ltx" }
         }
         from("../../res/gamedata/shaders/gl") {
             into("startup/shaders/gl")
