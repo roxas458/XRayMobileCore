@@ -32,6 +32,21 @@ android {
     // the finished artefacts from jniLibs, which android/stage-libs.sh fills.
     // See PROGRESS.md for the reasoning and the follow-up.
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs", "libs-native")
+    val startupAssets = layout.buildDirectory.dir("generated/startupAssets")
+    sourceSets["main"].assets.srcDir(startupAssets)
+    val stageStartupAssets = tasks.register<Sync>("stageStartupAssets") {
+        from("../../res/fsgame.ltx") {
+            into("startup")
+        }
+        from("../../res/gamedata/shaders/gl") {
+            into("startup/shaders/gl")
+        }
+        from("../../res/gamedata/shaders/gl_r1") {
+            into("startup/shaders/gl_r1")
+        }
+        into(startupAssets)
+    }
+    tasks.named("preBuild").configure { dependsOn(stageStartupAssets) }
 
     buildTypes {
         release {

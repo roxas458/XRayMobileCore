@@ -133,9 +133,13 @@ object ModInstaller {
         "bin", "_appdata_", "savedgames", "logs", "screenshots", "reports", "cdb_cache", "dump"
     )
 
+    /**
+     * Архив игры/мода: .db, .db0..dbz, .xdb, .xdb0.. -- те же расширения, что ищет движок (LocatorAPI.cpp: «.db»*,
+     * «.xdb»*). Thumbs.db и подобные отсеиваются раньше (junkNames).
+     */
     private fun isGameArchive(name: String): Boolean {
         val ext = name.substringAfterLast('.', "")
-        return ext.startsWith("db") || ext.startsWith("xdb")
+        return name.contains('.') && (ext.startsWith("db") || ext.startsWith("xdb"))
     }
 
     /** Куда класть файл с таким путём внутри источника (null -- не нужен). Пути уже нормализованы и в нижнем регистре. */
@@ -199,7 +203,8 @@ object ModInstaller {
                 1 -> {
                     if (p.size > root + 1 && p.subList(0, root) == prefix && p[root] == "gamedata")
                         return p.subList(root, p.size).joinToString("/")
-                    if (isGameArchive(name) && p.size > root && p.subList(0, root) == prefix) {
+                    // Архив мода лежит не обязательно рядом с gamedata (Мод\db\...): любой, кроме bin.
+                    if (isGameArchive(name)) {
                         report.archives++
                         return "mods/$name"
                     }
