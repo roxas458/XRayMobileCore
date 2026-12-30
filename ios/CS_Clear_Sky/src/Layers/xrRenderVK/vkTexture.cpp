@@ -60,6 +60,7 @@ static gli::texture vk_load_dds_safe(const char* data, size_t size)
 
 #if defined(XR_PLATFORM_IOS)
 #include "astcenc.h"
+#include <type_traits>
 namespace
 {
 // Настоящий кодировщик ASTC 4x4 для BC-текстур, которые переложить блок в блок нельзя (BC2/BC3 с разной альфой в блоке:
@@ -76,6 +77,16 @@ struct AstcEncCtx
     }
 };
 
+// Support both the pinned astcenc 5.2 API and newer SDKs with a parent context.
+template <typename Alloc>
+astcenc_error astc_alloc_compatible(Alloc alloc, const astcenc_config* cfg, astcenc_context** ctx)
+{
+    if constexpr (std::is_invocable_v<Alloc, const astcenc_config*, unsigned int, astcenc_context**>)
+        return alloc(cfg, 1u, ctx);
+    else
+        return alloc(cfg, 1u, ctx, nullptr);
+}
+
 astcenc_context* astc_enc_context(bool srgb)
 {
     thread_local AstcEncCtx t;
@@ -84,7 +95,7 @@ astcenc_context* astc_enc_context(bool srgb)
     {
         astcenc_config cfg;
         if (astcenc_config_init(srgb ? ASTCENC_PRF_LDR_SRGB : ASTCENC_PRF_LDR, 4, 4, 1, ASTCENC_PRE_FAST, 0, &cfg) != ASTCENC_SUCCESS ||
-            astcenc_context_alloc(&cfg, 1, &c, nullptr) != ASTCENC_SUCCESS)
+            astc_alloc_compatible(&astcenc_context_alloc, &cfg, &c) != ASTCENC_SUCCESS)
             c = nullptr;
     }
     return c;
