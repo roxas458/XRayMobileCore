@@ -91,23 +91,8 @@ void CScriptProcess::update()
         scriptEngine->script_log(LuaMessageType::Info, "%s", g_ca_stdout);
         fflush(stderr);
     }
-#if defined(XR_PLATFORM_IOS) && !defined(DEBUG)
-    // Run on the existing Lua owner thread; never collect from a worker.
-    static thread_local std::chrono::steady_clock::time_point lastExtraGC{};
-    const auto now = std::chrono::steady_clock::now();
-    if (now - updateTimer.start < std::chrono::milliseconds(2) &&
-        now - lastExtraGC >= std::chrono::milliseconds(100))
-    {
-        lastExtraGC = now;
-        lua_State* state = scriptEngine->lua();
-        if (!state)
-            return;
-        const int heapKb = lua_gc(state, LUA_GCCOUNT, 0);
-        // Step size is a work hint, not a hard time limit. Keep automatic GC enabled.
-        if (heapKb >= 64 * 1024)
-            lua_gc(state, LUA_GCSTEP, heapKb >= 128 * 1024 ? 8 : 2);
-    }
-#elif defined(DEBUG)
+// Keep the original automatic collector in release builds until device validation.
+#if defined(DEBUG)
     try
     {
 #pragma todo("Dima cant find this function 'lua_setgcthreshold' ")
