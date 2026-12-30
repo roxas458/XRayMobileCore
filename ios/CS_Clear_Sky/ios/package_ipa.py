@@ -74,7 +74,7 @@ GAMES = {
 
 EXECUTABLE = 'StalkerMobile'
 MIN_IOS = os.environ.get("IOS_MIN_VERSION", "15.0")
-SDK_VERSION = '27.1'
+SDK_VERSION = os.environ.get('IOS_SDK_VERSION', '27.1')
 
 
 def info_plist(game, version, build, name=None, code=0):
@@ -191,7 +191,8 @@ def main():
         shutil.copyfile(a.engine, exe)
         # Только локальные символы: глобальные остаются для dladdr() в журнале вылетов.
         subprocess.run([a.strip, '-x', exe], check=True)
-        stamp_sdk(exe, STAMP_SDK)
+        if STAMP_SDK != "preserve":
+            stamp_sdk(exe, STAMP_SDK)
 
         files = [] if a.no_data else walk_data(a.data)
         total = sum(os.path.getsize(p) for _, p in files)
