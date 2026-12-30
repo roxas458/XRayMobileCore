@@ -34,12 +34,37 @@ NSString* info_value(NSString* key, NSString* fallback)
 
 NSString* game_key()
 {
+    // The embedded game argument is independent of Bundle ID changes during re-signing.
+    NSString* args = [NSString stringWithContentsOfFile:[[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Data"]
+                                                            stringByAppendingPathComponent:@"ios_args.txt"]
+                                               encoding:NSUTF8StringEncoding error:nil];
+    for (NSString* tok in [args componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet])
+    {
+        if ([tok isEqualToString:@"-cs"])
+            return @"cs";
+        if ([tok isEqualToString:@"-cop"])
+            return @"cop";
+        if ([tok isEqualToString:@"-soc"])
+            return @"soc";
+    }
+
     NSString* b = NSBundle.mainBundle.bundleIdentifier ?: @"";
     if ([b containsString:@"clearsky"])
         return @"cs";
     if ([b containsString:@"callofpripyat"])
         return @"cop";
-    return @"soc";
+    if ([b containsString:@"shadowofchernobyl"])
+        return @"soc";
+
+    NSString* name = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: @"";
+    NSString* lowerName = name.lowercaseString;
+    if ([lowerName containsString:@"clear sky"])
+        return @"cs";
+    if ([lowerName containsString:@"call of pripyat"])
+        return @"cop";
+    if ([lowerName containsString:@"shadow of chernobyl"])
+        return @"soc";
+    return @"unknown";
 }
 
 NSString* device_model()

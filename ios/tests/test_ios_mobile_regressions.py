@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""iOS regressions for game identity, archive packaging, and generated touch assets."""
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(os.environ["XRAY_GAME_ROOT"]).resolve()
+REPO = ROOT.parent.parent
+GAME = os.environ["XRAY_GAME"]
+EXPECTED_ARGS = f"-{GAME} -nointro -nosplash\n".encode("ascii")
+
+sys.path.insert(0, str(ROOT / "ios"))
+from touch_assets import _blend_pixel, validate_generated
+
+
+class IOSMobileRegressionTests(unittest.TestCase):
+    def test_game_resolver_prefers_embedded_args(self):
+        source = (ROOT / "src/xrEngine/ios_platform.mm").read_text(encoding="utf-8")
+        start = source.index("NSString* ping_game()")
+        end = source.index("NSString* ping_install_id()", start)
+        resolver = source[start:end]
+        self.assertLess(resolver.index("NSString* args ="), resolver.index("NSString* b ="))
+        self.assertIn(f'if ([tok isEqualToString:@"-{GAME}"])', resolver)
+
+    def test_unknown_game_build_is_rejected(self):
+        source = (ROOT / "src/xrEngine/ios_platform.mm").read_text(encoding="utf-8")
+        self.assertIn('if (![gameCode isEqualToString:@"cs"]', source)
+        self.assertIn("cannot identify game build", source)
+        self.assertIn("Reinstall the correct game IPA", source)
+
+    def test_reports_use_embedded_game_identity(self):
+        source = (ROOT / "src/xrEngine/ios_report.mm").read_text(encoding="utf-8")
+        start = source.index("NSString* game_key()")
+        end = source.index("NSString* device_model()", start)
+        resolver = source[start:end]
+        self.assertLess(resolver.index("NSString* args ="), resolver.index("NSString* b ="))
+        self.assertIn('return @"unknown";', resolver)
+
+    def test_workflow_uses_compatibility_sdk_marker(self):
+        workflow = REPO / ".github/workflows" / {
+            "cop": "ios-hosted-cop.yml",
+            "cs": "ios-hosted-cs.yml",
+            "soc": "ios-hosted-soc.yml",
+        }[GAME]
+        content = workflow.read_text(encoding="utf-8")
+        self.assertIn("IOS_STAMP_SDK=26.0 IOS_SDK_VERSION=", content)
+        self.assertNotIn("IOS_STAMP_SDK=preserve", content)
+
+    def test_alpha_blending_never_overflows_bgra8(self):
+        rng = random.Random(20261231)
+        for _ in range(12000):
+            pixels = bytearray(rng.randrange(256) for _ in range(4))
+            rgba = tuple(rng.randrange(256) for _ in range(4))
+            _blend_pixel(pixels, 1, 0, 0, rgba)
+            self.assertEqual(len(pixels), 4)
+            self.assertTrue(all(0 <= channel <= 255 for channel in pixels))
+
+    def test_engine_only_ipa_contains_game_identity_and_portdata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ios").mkdir()
+            (root / "src/xrGame").mkdir(parents=True)
+            for name in ("package_ipa.py", "touch_assets.py"):
+                shutil.copyfile(ROOT / "ios" / name, root / "ios" / name)
+            shutil.copyfile(ROOT / "src/xrGame/HUDManager.cpp", root / "src/xrGame/HUDManager.cpp")
+
+            fixtures = {
+                "android/gamedata/configs/touch_layout_default.ltx": "[touch]\n".encode(),
+                "android/gamedata/scripts/mobile_adapt.script": "-- fixture\n".encode(),
+                "res/gamedata/shaders/gl/test": b"gl",
+                "res/gamedata/shaders/gl_r1/test": b"gl_r1",
+                "res/fsgame.ltx": b"test",
+                "engine": b"fake executable for packaging regression only",
+            }
+            for rel, data in fixtures.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            icons = root / "icons"
+            icons.mkdir()
+            out = root / "test.ipa"
+
+            subprocess.run(
+                [
+                    sys.executable, str(root / "ios/package_ipa.py"), GAME,
+                    str(root / "engine"), str(root), str(out), "--no-data",
+                    "--version", "0.1.0", "--icons", str(icons),
+                    "--strip", "/usr/bin/true",
+                ],
+                env={**os.environ, "IOS_STAMP_SDK": "preserve"},
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            with zipfile.ZipFile(out) as archive:
+                self.assertIsNone(archive.testzip())
+                prefix = "Payload/StalkerMobile.app/"
+                self.assertEqual(archive.read(prefix + "Data/ios_args.txt"), EXPECTED_ARGS)
+                self.assertIn(prefix + "PortData/fsgame.ltx", archive.namelist())
+                self.assertFalse(any(x.startswith(prefix + "Data/gamedata") for x in archive.namelist()))
+                textures = [x for x in archive.namelist() if "/textures/ui/" in x]
+                self.assertGreaterEqual(len(textures), 80)
+                self.assertEqual(len(set(archive.namelist())), len(archive.namelist()))
+                for path in textures:
+                    validate_generated(archive.read(path))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

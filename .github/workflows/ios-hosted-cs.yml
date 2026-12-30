@@ -89,6 +89,7 @@ jobs:
             bash -n "$script"
           done
           python3 -m py_compile ios/package_ipa.py ios/touch_assets.py
+          XRAY_GAME=cs XRAY_GAME_ROOT="$PWD" python3 ../../ios/tests/test_ios_mobile_regressions.py -v
           test -s Externals/LuaJIT-proj/HostBuildTools/minilua/CMakeLists.txt
           test -s Externals/LuaJIT-proj/HostBuildTools/buildvm/CMakeLists.txt
           grep -Fq 'list(APPEND TESTARCH_FLAGS "-arch" "arm64"' Externals/LuaJIT-proj/CMakeLists.txt
@@ -127,7 +128,7 @@ jobs:
           engine="bin/arm64/Release/StalkerMobile"
           test -s "$engine"
           xcrun lipo "$engine" -verify_arch arm64
-          IOS_STAMP_SDK=preserve IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)" python3 ios/package_ipa.py cs "$engine" . dist/XRayMobileCore-CS.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          IOS_STAMP_SDK=26.0 IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)" python3 ios/package_ipa.py cs "$engine" . dist/XRayMobileCore-CS.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
           python3 -m zipfile -t dist/XRayMobileCore-CS.ipa
       - uses: actions/upload-artifact@v4
         with:
