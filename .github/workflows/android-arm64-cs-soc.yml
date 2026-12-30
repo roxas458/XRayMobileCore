@@ -38,6 +38,7 @@ jobs:
           done
           python3 -m py_compile android/tools/pack_full_apk.py
           test -s res/fsgame.ltx
+          test -s res/fsgame_soc.ltx
           test -s res/gamedata/shaders/gl/accum_base.ps
           test -s res/gamedata/shaders/gl_r1/accum_base.ps
           test -s android/app/src/main/kotlin/app/stalker/clearsky/StartupFilesystem.kt
@@ -62,7 +63,7 @@ jobs:
       - name: Verify APKs
         run: |
           set -euo pipefail
-          for spec in "app:app-debug.apk:1.5.10.002.25" "app-soc:app-soc-debug.apk:1.0006.001"; do
+          for spec in "app:app-debug.apk:1.5.10.002.25" "app-soc:app-soc-debug.apk:1.0006.002"; do
             IFS=: read -r module apk_name version <<< "$spec"
             apk="android/$module/build/outputs/apk/debug/$apk_name"
             test -s "$apk"
@@ -72,7 +73,8 @@ jobs:
               grep -Fx "lib/arm64-v8a/$lib" "$RUNNER_TEMP/$module-apk-entries.txt"
             done
             unzip -p "$apk" assets/startup/fsgame.ltx > "$RUNNER_TEMP/$module-fsgame.ltx"
-            cmp res/fsgame.ltx "$RUNNER_TEMP/$module-fsgame.ltx"
+            if [[ "$module" == "app-soc" ]]; then descriptor=res/fsgame_soc.ltx; else descriptor=res/fsgame.ltx; fi
+            cmp "$descriptor" "$RUNNER_TEMP/$module-fsgame.ltx"
             for shader in startup/shaders/gl/accum_base.ps startup/shaders/gl_r1/accum_base.ps; do
               grep -Fx "assets/$shader" "$RUNNER_TEMP/$module-apk-entries.txt"
               unzip -p "$apk" "assets/$shader" > "$RUNNER_TEMP/$module-shader.bin"

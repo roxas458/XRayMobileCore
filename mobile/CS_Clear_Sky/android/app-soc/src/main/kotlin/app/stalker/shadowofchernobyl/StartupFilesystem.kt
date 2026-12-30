@@ -9,7 +9,7 @@ import java.io.IOException
 internal object StartupFilesystem {
     private const val SHADER_ASSET_ROOT = "startup/shaders"
     // Bump this when the renderer sources or Android shader overlay changes.
-    private const val SHADER_ASSET_VERSION = "1.0006.android.1"
+    private const val SHADER_ASSET_VERSION = "1.0006.android.2"
     private val requiredShaders = listOf(
         "gl/accum_base.ps",
         "gl_r1/accum_base.ps",
@@ -43,7 +43,7 @@ internal object StartupFilesystem {
                 }
             }
         }
-        val required = listOf("\$app_data_root\$", "\$game_data\$", "\$game_config\$", "\$game_sounds\$", "\$arch_dir_resources\$", "\$arch_dir_levels\$", "\$arch_dir_patches\$")
+        val required = listOf("\$app_data_root\$", "\$game_data\$", "\$game_config\$", "\$game_sounds\$", "\$arch_dir\$")
         val missing = required.filterNot { it in aliases }
         if (missing.isNotEmpty()) throw IOException("Missing aliases: " + missing.joinToString())
         val files = GameFiles(context, root)

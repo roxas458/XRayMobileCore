@@ -18,8 +18,8 @@ android {
         minSdk = 28
         targetSdk = 34
 
-        versionCode = 2
-        versionName = "1.0006.001 OBT"
+        versionCode = 3
+        versionName = "1.0006.002 OBT"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -30,7 +30,7 @@ android {
     val startupAssets = layout.buildDirectory.dir("generated/startupAssets")
     sourceSets["main"].assets.srcDir(startupAssets)
     val stageStartupAssets = tasks.register<Sync>("stageStartupAssets") {
-        from("../../res/fsgame.ltx") {
+        from("../../res/fsgame_soc.ltx") {
             into("startup")
         }
         from("../../res/gamedata/shaders/gl") {
