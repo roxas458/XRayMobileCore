@@ -181,7 +181,7 @@ def main():
     ap.add_argument('--strip', default=os.path.expanduser('~/ios/llvm/bin/llvm-strip'))
     a = ap.parse_args()
 
-    if not os.path.isfile(os.path.join(a.data, 'fsgame.ltx')):
+    if not a.no_data and not os.path.isfile(os.path.join(a.data, 'fsgame.ltx')):
         sys.exit(f'нет {a.data}/fsgame.ltx -- это не папка данных игры')
     icons = a.icons or os.path.join(HERE, 'res', a.game)
     app = f'Payload/{EXECUTABLE}.app/'
