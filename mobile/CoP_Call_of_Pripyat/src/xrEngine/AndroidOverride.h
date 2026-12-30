@@ -39,6 +39,7 @@ ENGINE_API void android_poll_diag();
 ENGINE_API void android_shutdown_diag();
 ENGINE_API void android_report_previous_run();
 ENGINE_API int android_soc_temp();
+ENGINE_API void android_shutdown_thermal_monitor();
 
 #endif
 
