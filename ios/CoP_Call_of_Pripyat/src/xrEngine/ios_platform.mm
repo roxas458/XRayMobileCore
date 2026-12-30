@@ -38,6 +38,7 @@ namespace
 std::atomic<bool> g_audio_interrupted{ false };
 
 std::atomic<unsigned> g_memory_warnings{0};
+std::atomic<unsigned> g_memory_pressure_epoch{0};
 
 void setup_memory_diagnostics()
 {
@@ -46,6 +47,7 @@ void setup_memory_diagnostics()
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
             object:nil queue:nil usingBlock:^(NSNotification*) {
                 g_memory_warnings.fetch_add(1, std::memory_order_relaxed);
+                g_memory_pressure_epoch.fetch_add(1, std::memory_order_relaxed);
                 task_vm_info_data_t info{};
                 mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
                 const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
@@ -829,6 +831,11 @@ extern "C" bool xr_ios_memory_snapshot(double* footprint, double* available)
         return false;
     *footprint = double(info.phys_footprint) / (1024.0 * 1024.0);
     return true;
+}
+
+extern "C" unsigned xr_ios_memory_pressure_epoch()
+{
+    return g_memory_pressure_epoch.load(std::memory_order_relaxed);
 }
 
 extern "C" unsigned xr_ios_take_memory_warnings()
