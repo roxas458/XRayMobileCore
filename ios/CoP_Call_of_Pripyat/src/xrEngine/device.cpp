@@ -436,7 +436,7 @@ void CRenderDevice::DoRender()
             {
                 const double ms = double(CPU::qpc_freq) / 1000.0 * double(samples);
                 if (g_perf_log)
-                    Msg("* Android:   сцена %.1f мс | вывод и прочее %.1f мс",
+                    Msg("* iOS:   сцена %.1f мс | вывод и прочее %.1f мс",
                         double(accScene) / ms, double(accPresent) / ms);
                 accScene = accPresent = 0;
                 samples = 0;
@@ -695,7 +695,7 @@ void CRenderDevice::ProcessFrame()
         {
             const double ms = double(CPU::qpc_freq) / 1000.0 * double(samples);
             if (g_perf_log)
-                Msg("* Android: логика %.1f мс | рендер %.1f мс | дожидание задач %.1f мс",
+                Msg("* iOS: логика %.1f мс | рендер %.1f мс | дожидание задач %.1f мс",
                     double(accMove) / ms, double(accRender) / ms, double(accWait) / ms);
             accMove = accRender = accWait = 0;
             samples = 0;
@@ -784,7 +784,7 @@ void CRenderDevice::ProcessEvent(const SDL_Event& event)
         // Событие экрана: смена ориентации, подключение, отключение. Каждое из
         // них ведёт либо к пересозданию рендера, либо к пересчёту окна -- и то
         // и другое обрывает поток касаний.
-        Msg("* Android: событие экрана %u (дисплей %u), кадр %u",
+        Msg("* iOS: событие экрана %u (дисплей %u), кадр %u",
             event.display.type, event.display.display, Device.dwFrame);
 #endif
         switch (event.display.type)
@@ -805,7 +805,7 @@ void CRenderDevice::ProcessEvent(const SDL_Event& event)
     case SDL_WINDOWEVENT:
     {
 #if defined(XR_PLATFORM_MOBILE)
-        Msg("* Android: событие окна %u, кадр %u", event.window.event, Device.dwFrame);
+        Msg("* iOS: событие окна %u, кадр %u", event.window.event, Device.dwFrame);
 
         // Поверхность может смениться под нами: пользователь меняет разрешение
         // экрана в настройках телефона, система отбирает и возвращает окно.
@@ -1054,7 +1054,7 @@ void CRenderDevice::FrameMove()
                 [](const entry& a, const entry& b) { return a.ticks > b.ticks; });
 
             const double to_ms = 1000.0 / double(CPU::qpc_freq) / double(frames);
-            Msg("* Android: подписчики кадра, мс на кадр (из %u):", u32(sorted.size()));
+            Msg("* iOS: подписчики кадра, мс на кадр (из %u):", u32(sorted.size()));
             for (size_t i = 0; i < sorted.size() && i < 8; ++i)
             {
                 int status = 0;
@@ -1091,7 +1091,7 @@ void CRenderDevice::FrameMove()
         {
             const double ms = double(CPU::qpc_freq) / 1000.0 * double(samples);
             if (g_perf_log)
-                Msg("* Android:   интерфейс %.1f мс | игровой шаг %.1f мс",
+                Msg("* iOS:   интерфейс %.1f мс | игровой шаг %.1f мс",
                     double(accUI) / ms, double(accGame) / ms);
             accUI = accGame = 0;
             samples = 0;
