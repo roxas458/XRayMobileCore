@@ -103,6 +103,10 @@ bool astc_encode_rgba(const u8* rgba, u32 w, u32 h, bool srgb, u8* out, size_t o
 #if defined(XR_PLATFORM_IOS)
 #endif
 
+#if defined(XR_PLATFORM_IOS)
+extern "C" unsigned xr_ios_memory_pressure_epoch();
+#endif
+
 namespace xray::render::RENDER_NAMESPACE
 {
 void fix_texture_name(pstr fn)
@@ -800,6 +804,9 @@ struct pf_state
     u32 warm_inflight{};
     size_t ready_bytes{};
     bool started{};
+#if defined(XR_PLATFORM_IOS)
+    unsigned pressure_epoch{};
+#endif
 };
 // Не разрушается при выходе: потоки живут до конца процесса.
 pf_state& pf()
@@ -882,6 +889,29 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
         return false;
     pf_state& st = pf();
     std::scoped_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+    const unsigned epoch = xr_ios_memory_pressure_epoch();
+    if (epoch != st.pressure_epoch)
+    {
+        st.pressure_epoch = epoch;
+        const u32 now = Device.dwTimeContinual;
+        size_t released = 0;
+        for (auto it = st.map.begin(); it != st.map.end();)
+        {
+            const auto& e = it->second;
+            if (e->state != vk_prefetch_state::pending && now - e->touched > 2000)
+            {
+                released += e->bytes;
+                st.ready_bytes -= e->bytes;
+                it = st.map.erase(it);
+            }
+            else
+                ++it;
+        }
+        Msg("* iOS texture pressure recovery: released %.2f MiB of stale prepared data",
+            double(released) / (1024.0 * 1024.0));
+    }
+#endif
     const std::string key = pf_key(name, preview);
     if (st.map.count(key))
         return true;
