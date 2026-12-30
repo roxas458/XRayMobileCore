@@ -16,8 +16,8 @@ android {
         minSdk = 28
         targetSdk = 34
 
-        versionCode = 29
-        versionName = "1.5.10.002.24 OBT"
+        versionCode = 30
+        versionName = "1.5.10.002.25 OBT"
 
         ndk {
             // The port targets one ABI on purpose; see CLAUDE.md.

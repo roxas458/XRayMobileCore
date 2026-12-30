@@ -70,6 +70,7 @@ FetchContent_Declare(SDL2
     PATCH_COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_SOURCE_DIR}/Externals/android-patches/SDL_androidgl.c"
         "<SOURCE_DIR>/src/video/android/SDL_androidgl.c"
+    OVERRIDE_FIND_PACKAGE
     EXCLUDE_FROM_ALL
 )
 
