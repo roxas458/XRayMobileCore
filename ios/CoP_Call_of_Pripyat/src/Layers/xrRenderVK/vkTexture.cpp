@@ -930,8 +930,11 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     }
 #endif
     const std::string key = pf_key(name, preview);
-    if (st.map.count(key))
+    if (const auto it = st.map.find(key); it != st.map.end())
+    {
+        it->second->touched = Device.dwTimeContinual;
         return true;
+    }
     // Готовые, но не взятые (текстуру выгрузили или она больше не нужна) -- не копим.
 #if defined(XR_PLATFORM_IOS)
     if (st.map.size() > 96 || st.ready_bytes > (96u << 20))
@@ -1001,6 +1004,8 @@ bool vk_texture_lite_warm(LPCSTR name)
             return true;
     }
     std::scoped_lock lock(st.mtx);
+    if (st.warm_inflight >= 2 || st.queue.size() > 8 || st.queue_hi.size() > 8 || st.map.count(std::string(name) + "|w"))
+        return false;
     if (!st.started)
     {
         st.started = true;
