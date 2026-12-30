@@ -5,10 +5,10 @@ on:
       source_branch:
         description: Branch containing the game source to build
         type: choice
-        default: experimental
+        default: main
         options:
-          - experimental
           - main
+          - experimental
       runner:
         description: macOS runner
         type: choice
@@ -88,7 +88,7 @@ jobs:
             fi
             bash -n "$script"
           done
-          python3 -m py_compile ios/package_ipa.py
+          python3 -m py_compile ios/package_ipa.py ios/touch_assets.py
           test -s Externals/LuaJIT-proj/HostBuildTools/minilua/CMakeLists.txt
           test -s Externals/LuaJIT-proj/HostBuildTools/buildvm/CMakeLists.txt
           grep -Fq 'list(APPEND TESTARCH_FLAGS "-arch" "arm64"' Externals/LuaJIT-proj/CMakeLists.txt
