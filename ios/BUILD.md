@@ -53,8 +53,9 @@ iOS-архив (`stalker_mobile_ios_sources_2026-12-09.zip`): те же три �
   mp/                               <- если нужна многопользовательская часть
 ```
 
-Для CoP и CS локализация ставится отдельными `.db`-архивами внутри `localization/`. У SoC локализация
-входит в игровые архивы; отдельная папка `localization/` не обязательна.
+У CoP и CS каталоги `resources/`, `levels/`, `patches/` и `localization/` должны сохранять исходную
+структуру. У SoC основные архивы `gamedata.db*` лежат в корне. Отдельная папка локализации обязательна
+только для CoP и CS; у SoC локализация находится внутри игровых архивов.
 
 ## 3. Подготовка Android-инструментов (один раз)
 
@@ -194,14 +195,14 @@ python3 ios/package_ipa.py <soc|cs|cop> bin/arm64/Release/StalkerMobile <DATA> o
 
 ### 5.4. Данные игры на iPhone
 
-При первом запуске приложения оно создаёт папку `GameData` в своём каталоге «Документы». В приложении «Файлы» путь выглядит так:
+При первом запуске приложение создаёт папку `GameData` в своём каталоге «Документы». В приложении «Файлы» путь выглядит так:
 
 `На iPhone → <имя приложения> → GameData`
 
 Скопируйте **содержимое корневой папки оригинальной игры** прямо в `GameData`. Не создавайте вложенную папку `GameData/GameData`. После копирования вернитесь в приложение и нажмите «Проверить / Retry» на экране проверки ресурсов.
 
 - **Зов Припяти 1.6.02:** оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/configs.db`, `resources/resources.db0`–`resources.db4`, `levels/levels.db0`–`levels.db1` и `patches/xpatch_02.db`.
-- **Чистое Небо 1.5.10:** так же оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/resources.db0`–`resources.db2`, `levels/levels.db0`–`levels.db2`, патчи 04/05/07/08/10 и один архив `xpatch_03*.db` (в Steam он называется `xpatch_03_steam.db`).
+- **Чистое Небо 1.5.10:** оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/resources.db0`–`resources.db2`, `levels/levels.db0`–`levels.db2`, патчи 04/05/07/08/10 и один архив `xpatch_03*.db` (в Steam он называется `xpatch_03_steam.db`).
 - **Тень Чернобыля 1.0006:** положите `gamedata.db0`–`gamedata.db9` и `gamedata.dba`–`gamedata.dbd` непосредственно в корень `GameData`; отдельный каталог локализации не требуется.
 
 `GameData/gamedata/` предназначен только для loose-файлов, модов и переопределений. Не перемещайте туда архивы `.db`: у CoP и CS они должны остаться в `resources/`, `levels/`, `patches/`, а у SoC — в корне `GameData`.
