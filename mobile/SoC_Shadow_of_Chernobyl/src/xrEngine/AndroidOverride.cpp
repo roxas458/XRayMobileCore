@@ -38,6 +38,14 @@ void android_app_files_path(pstr out, size_t size, pcstr name)
 }
 } // namespace
 
+// Return unused allocator heap pages to Android (minSdkVersion is 28).
+ENGINE_API void android_purge_heap(bool log)
+{
+    const bool success = mallopt(M_PURGE, 0) != 0;
+    if (log)
+        Msg("* Android: heap purge request: %s", success ? "accepted" : "not supported by allocator");
+}
+
 ENGINE_API void android_files_path(pstr out, size_t size, pcstr name)
 {
     android_app_files_path(out, size, name);
