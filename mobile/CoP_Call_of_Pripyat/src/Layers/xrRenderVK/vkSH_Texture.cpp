@@ -17,12 +17,10 @@
 #include <chrono>
 #include "vkTexturePrep.h"
 #include "xrEngine/IGame_Persistent.h"
+#include "xrEngine/AndroidOverride.h"
 #include <atomic>
 #include <algorithm>
 #endif
-
-// Вернуть системе освобождённые страницы кучи (xr_ioc_cmd.cpp); объявлено вне пространства имён рендера.
-extern ENGINE_API void android_purge_heap(bool log);
 
 namespace xray::render::RENDER_NAMESPACE
 {
