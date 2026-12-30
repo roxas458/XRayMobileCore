@@ -362,10 +362,12 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
         pInput = xr_new<CInput>(captureInput);
     });
 
+#if !defined(XR_PLATFORM_ANDROID)
     const auto& createSoundDevicesList = TaskManager::AddTask([]
     {
         Engine.Sound.CreateDevicesList();
     });
+#endif
 
     pcstr fsltx = "-fsltx ";
     string_path fsgame = "";
@@ -377,6 +379,7 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
 
     Core.Initialize("OpenXRay", commandLine, true, *fsgame ? fsgame : nullptr);
 
+    Msg("* Startup: filesystem initialized; loading settings");
     InitSettings();
     // Adjust player & computer name for Asian
     if (pSettings->line_exist("string_table", "no_native_input"))
@@ -388,6 +391,10 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
     Device.InitializeImGui();
     Device.FillVideoModes();
     TaskScheduler->Wait(inputTask);
+#if defined(XR_PLATFORM_ANDROID)
+    // SDL audio and the AAudio probe must run on the primary SDL thread, after Core.Params exists.
+    Engine.Sound.CreateDevicesList();
+#endif
     InitConsole();
 
     Engine.Initialize(game, modules);
@@ -398,8 +405,12 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const RendererMo
     execUserScript();
     InitializeDiscord();
 
+#if !defined(XR_PLATFORM_ANDROID)
     TaskScheduler->Wait(createSoundDevicesList);
+#endif
+    Msg("* Startup: sound creation begin");
     Engine.Sound.Create();
+    Msg("* Startup: sound creation complete");
 
     // ...command line for auto start
     pcstr startArgs = strstr(Core.Params, "-start ");

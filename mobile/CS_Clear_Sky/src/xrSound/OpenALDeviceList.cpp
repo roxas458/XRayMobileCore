@@ -87,6 +87,13 @@ void ALDeviceList::Enumerate()
     // -- empty all the lists and reserve space for 10 devices
     m_devices.clear();
 
+#if defined(XR_PLATFORM_ANDROID)
+    // Android routes playback to the system default. Do not start a temporary
+    // hardware stream/context for every reported device during enumeration.
+    const auto* name = alcGetString(nullptr, ALC_DEFAULT_ALL_DEVICES_SPECIFIER);
+    xr_strcpy(m_defaultDeviceName, name && *name ? name : "Android default");
+    m_devices.emplace_back(m_defaultDeviceName, 1, 1);
+#else
     // grab function pointers for 1.1-API functions, and if successful proceed to enumerate all devices
     if (alcIsExtensionPresent(nullptr, "ALC_ENUMERATE_ALL_EXT"))
     {
@@ -136,6 +143,8 @@ void ALDeviceList::Enumerate()
         Msg("~ SOUND: OpenAL: EnumerationExtension NOT Present");
     }
 
+#endif
+
     // make token
     const auto _cnt = GetNumDevices();
 
@@ -182,7 +191,10 @@ void ALDeviceList::SelectBestDevice()
     int majorVersion;
     int minorVersion;
 
-    if (snd_device_id == (u32)-1)
+    if (GetNumDevices() == 0)
+        return;
+
+    if (snd_device_id >= GetNumDevices())
     {
         // select best
         u32 new_device_id = snd_device_id;
