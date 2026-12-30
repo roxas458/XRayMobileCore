@@ -114,6 +114,7 @@ public:
         const VkFragmentShadingRateCombinerOpKHR[2]){};
     VkDevice device{};
     u32 queueFamily{};
+    u32 timestampValidBits{};
     VkQueue queue{};
     // Очередь одна: submit/present из потока показа (vk_present_thread), загрузки текстур, снимки -- под этим замком.
     std::mutex queueLock;
