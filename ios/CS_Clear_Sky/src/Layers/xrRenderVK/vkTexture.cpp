@@ -633,6 +633,7 @@ GLuint vk_texture_finalize(vk_tex_prepared& P, u32& ret_msize, GLenum& ret_desc)
     if (P.white)
     {
         pTexture = vk_texture_create(GL_TEXTURE_2D, 1, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+        if (!pTexture) { Msg("! Vulkan: texture creation failed for %s", P.fn); return 0; }
         const u32 white = 0xffffffff;
         vk_texture_write(pTexture, 0, 0, &white, sizeof(white));
     }
@@ -640,6 +641,7 @@ GLuint vk_texture_finalize(vk_tex_prepared& P, u32& ret_msize, GLenum& ret_desc)
     {
         pTexture = vk_texture_create(P.target, P.w, P.h, P.d, P.levels, P.format.format, vk_texture_sampled,
             P.format.mapping);
+        if (!pTexture) { Msg("! Vulkan: texture creation failed for %s", P.fn); return 0; }
         for (u32 lf = 0; lf < P.layers_faces; ++lf)
             for (u32 level = 0; level < P.levels; ++level)
             {
