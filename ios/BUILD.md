@@ -37,15 +37,24 @@ iOS-архив (`stalker_mobile_ios_sources_2026-12-09.zip`): те же три �
 
 ### Лицензионные данные игры
 
-Для запуска нужны ваши копии игр (retail): архивы `gamedata.db*` у ТЧ,
-`levels/`, `resources/`, `localization/`, `mp/`, `patches/` у ЧН и ЗП. Мы их не передаём.
-Каталог данных ниже называется `<DATA>`. Это то, что на устройстве лежит в папке файлов приложения:
+Для запуска нужны ваши копии игр (retail); архивы игры мы не передаём. Не объединяйте их
+вручную в одну папку `gamedata/`: расположение архивов различается.
 
 ```
-<DATA>/fsgame.ltx
-<DATA>/gamedata/                   <- правки порта поверх архивов (см. 4.3)
-<DATA>/gamedata.db0 ... (ТЧ)   или   levels/ resources/ localization/<язык>/ mp/ patches/ (ЧН, ЗП)
+<DATA>/
+  fsgame.ltx
+  gamedata/                         <- loose-файлы и моды поверх архивов
+  gamedata.db0 ... gamedata.db9     <- Тень Чернобыля 1.0006
+  gamedata.dba ... gamedata.dbd
+  resources/                        <- Чистое Небо / Зов Припяти
+  levels/
+  patches/
+  localization/
+  mp/                               <- если нужна многопользовательская часть
 ```
+
+Для CoP и CS локализация ставится отдельными `.db`-архивами внутри `localization/`. У SoC локализация
+входит в игровые архивы; отдельная папка `localization/` не обязательна.
 
 ## 3. Подготовка Android-инструментов (один раз)
 
@@ -182,6 +191,24 @@ python3 ios/package_ipa.py <soc|cs|cop> bin/arm64/Release/StalkerMobile <DATA> o
 при установке под своим Apple ID (`xtool install`, Sideloadly, AltStore). Xcode и Mac не нужны. Для установки
 понадобятся ваш Apple ID и устройство, а подписи автора в архиве нет. Как поставить данные отдельно от IPA:
 `ios/tools/push_data.sh`.
+
+### 5.4. Данные игры на iPhone
+
+При первом запуске приложения оно создаёт папку `GameData` в своём каталоге «Документы». В приложении «Файлы» путь выглядит так:
+
+`На iPhone → <имя приложения> → GameData`
+
+Скопируйте **содержимое корневой папки оригинальной игры** прямо в `GameData`. Не создавайте вложенную папку `GameData/GameData`. После копирования вернитесь в приложение и нажмите «Проверить / Retry» на экране проверки ресурсов.
+
+- **Зов Припяти 1.6.02:** оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/configs.db`, `resources/resources.db0`–`resources.db4`, `levels/levels.db0`–`levels.db1` и `patches/xpatch_02.db`.
+- **Чистое Небо 1.5.10:** так же оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/resources.db0`–`resources.db2`, `levels/levels.db0`–`levels.db2`, патчи 04/05/07/08/10 и один архив `xpatch_03*.db` (в Steam он называется `xpatch_03_steam.db`).
+- **Тень Чернобыля 1.0006:** положите `gamedata.db0`–`gamedata.db9` и `gamedata.dba`–`gamedata.dbd` непосредственно в корень `GameData`; отдельный каталог локализации не требуется.
+
+`GameData/gamedata/` предназначен только для loose-файлов, модов и переопределений. Не перемещайте туда архивы `.db`: у CoP и CS они должны остаться в `resources/`, `levels/`, `patches/`, а у SoC — в корне `GameData`.
+
+Полный IPA может содержать оригинальные данные внутри `Data/`. Для `--no-data` оригинальные архивы остаются только в `Documents/GameData`. В обоих вариантах мобильные скрипты, шейдеры, стартовая раскладка и fallback-графика поставляются отдельно в `PortData`; переписывать оригинальные архивы или заранее накладывать на них мобильный overlay для iOS не нужно.
+
+`ios/tools/push_data.sh` копирует данные напрямую в `Documents/GameData`. Старый путь `Library/GameData` поддерживается приложением только для совместимости с ранее установленными копиями.
 
 ## 6. Ловушки
 
