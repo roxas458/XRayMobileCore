@@ -5,8 +5,9 @@ on:
       runner:
         description: macOS runner
         type: choice
-        default: macos-15
+        default: macos-15-intel
         options:
+          - macos-15-intel
           - macos-15
           - macos-14
 permissions:
@@ -15,103 +16,93 @@ jobs:
   build:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 180
+    env:
+      CCACHE_MAXSIZE: 3G
+      CCACHE_COMPILERCHECK: content
     defaults:
       run:
         working-directory: ios/SoC_Shadow_of_Chernobyl
-    env:
-      IOS_MIN_VERSION: "15.0"
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
+      - name: Tools
+        id: tools
+        timeout-minutes: 10
         run: |
-          brew install cmake ninja
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install cmake==3.31.10 ninja
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+          echo "CCACHE_DIR=$RUNNER_TEMP/xray-ccache" >> "$GITHUB_ENV"
+          if command -v ccache >/dev/null; then
+            ccache --version
+            echo "ccache=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ccache=false" >> "$GITHUB_OUTPUT"
+            echo "ccache unavailable; continuing without compiler cache"
+          fi
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-      - name: Prepare dependency paths
+      - name: Toolchain identity
+        id: sdk
         run: |
-          set -euo pipefail
-          echo "XRAY_IOS_ARCHIVE_PREFIX=$RUNNER_TEMP/xray-ios-deps/prefix" >> "$GITHUB_ENV"
-          echo "XRAY_ANDROID_DEPS_DIR=$RUNNER_TEMP/xray-ios-deps/android" >> "$GITHUB_ENV"
-          echo "IOS_MOLTENVK=$RUNNER_TEMP/xray-ios-deps/MoltenVK" >> "$GITHUB_ENV"
-      - name: Fetch iOS dependencies
+          echo "version=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)-$(xcrun --sdk iphoneos --show-sdk-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: compiler-cache
+        if: steps.tools.outputs.ccache == 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ios-ccache-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ios-ccache-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-
+      - name: Fetch dependencies
         run: |
-          set -euo pipefail
-          deps="$RUNNER_TEMP/xray-ios-deps"
-          mkdir -p "$deps"
-          git clone --depth 1 --branch v5.6.4 https://github.com/tukaani-project/xz.git "$deps/xz"
-          git clone --depth 1 --branch v3.7.7 https://github.com/libarchive/libarchive.git "$deps/archive"
-          git clone --depth 1 --branch 5.2.0 https://github.com/ARM-software/astc-encoder.git "$deps/astc"
-          curl --fail --location --retry 3 https://github.com/KhronosGroup/MoltenVK/releases/download/v1.3.0/MoltenVK-ios.tar -o "$deps/mvk.tar"
-          tar -xf "$deps/mvk.tar" -C "$deps"
-          mvk="$(find "$deps" -type f -path '*/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a' -print -quit)"
-          test -n "$mvk"
-          echo "IOS_MOLTENVK=${mvk%/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a}" >> "$GITHUB_ENV"
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdkmanager" "ndk;27.3.13750724"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
-          echo "XZ_SOURCE=$deps/xz" >> "$GITHUB_ENV"
-          echo "LIBARCHIVE_SOURCE=$deps/archive" >> "$GITHUB_ENV"
-          echo "ASTCENC_SOURCE=$deps/astc" >> "$GITHUB_ENV"
-      - name: Build static iOS dependencies
+          bash ios/fetch_native_deps.sh
+      - uses: actions/cache/restore@v4
+        id: static-cache
+        with:
+          path: ${{ runner.temp }}/xray-ios-deps/prefix
+          key: ios-static-v1-${{ inputs.runner }}-${{ steps.sdk.outputs.version }}-${{ hashFiles('ios/SoC_Shadow_of_Chernobyl/ios/fetch_native_deps.sh', 'ios/SoC_Shadow_of_Chernobyl/ios/build_archive_libs_native.sh', 'ios/SoC_Shadow_of_Chernobyl/cmake/ios.native.toolchain.cmake') }}
+      - name: Build static dependencies
+        if: steps.static-cache.outputs.cache-hit != 'true'
+        run: bash ios/build_archive_libs_native.sh
+      - uses: actions/cache/save@v4
+        if: steps.static-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/xray-ios-deps/prefix
+          key: ${{ steps.static-cache.outputs.cache-primary-key }}
+      - name: Preflight
         run: |
-          set -euo pipefail
-          deps="$RUNNER_TEMP/xray-ios-deps"
-          prefix="$XRAY_IOS_ARCHIVE_PREFIX"
-          mkdir -p "$prefix"
-          cat > "$RUNNER_TEMP/ios-toolchain.cmake" <<'EOF'
-          set(CMAKE_SYSTEM_NAME iOS)
-          set(CMAKE_OSX_SYSROOT iphoneos CACHE STRING "" FORCE)
-          set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "" FORCE)
-          set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "" FORCE)
-          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-          EOF
-          build() {
-            name="$1"; source="$2"; shift 2
-            cmake -S "$source" -B "$deps/build-$name" -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/ios-toolchain.cmake" \
-              -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-              -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" "$@"
-            cmake --build "$deps/build-$name" --parallel 2
-            cmake --install "$deps/build-$name"
-          }
-          build xz "$XZ_SOURCE" -DBUILD_TESTING=OFF
-          build archive "$LIBARCHIVE_SOURCE" -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_OPENSSL=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_LZ4=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF -DENABLE_LZMA=ON
-          build astc "$ASTCENC_SOURCE" -DASTCENC_CLI=OFF -DASTCENC_ISA_NEON=ON -DASTCENC_UNITTEST=OFF
-          mkdir -p "$prefix/lib" "$prefix/include"
-          astc_lib="$deps/build-astc/Source/libastcenc-neon-static.a"
-          test -f "$astc_lib"
-          install -m 644 "$astc_lib" "$prefix/lib/libastcenc.a"
-          install -m 644 "$ASTCENC_SOURCE/Source/astcenc.h" "$prefix/include/astcenc.h"
-          test -f "$IOS_MOLTENVK/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a"
-      - name: Configure iOS engine
-        run: |
-          cat > "$RUNNER_TEMP/ios-toolchain.cmake" <<'EOF'
-          set(CMAKE_SYSTEM_NAME iOS)
-          set(CMAKE_OSX_SYSROOT iphoneos CACHE STRING "" FORCE)
-          set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "" FORCE)
-          set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "" FORCE)
-          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-          EOF
-          cmake -G Ninja -S . -B build-ios-native \
-            -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/ios-toolchain.cmake" \
-            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-            -DXRAY_USE_LUAJIT=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DXRAY_IOS_ARCHIVE_PREFIX="$XRAY_IOS_ARCHIVE_PREFIX" \
-            -DXRAY_ANDROID_DEPS_DIR="$XRAY_ANDROID_DEPS_DIR" \
-            -DMOLTENVK_DIR="$IOS_MOLTENVK"
+          for script in ios/configure_native.sh ios/fetch_native_deps.sh ios/build_archive_libs_native.sh; do bash -n "$script"; done
+          python3 -m py_compile ios/package_ipa.py
+          test -d ios/res/gamedata
+          test -s ios/res/gamedata/Icon-60@2x.png
+          printf '#include <iconv.h>\nint main(void) { iconv_t c = iconv_open("UTF-8", "UTF-8"); return iconv_close(c); }\n' > "$RUNNER_TEMP/iconv-check.c"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 "$RUNNER_TEMP/iconv-check.c" -liconv -o "$RUNNER_TEMP/iconv-check"
+          xcrun lipo "$RUNNER_TEMP/iconv-check" -verify_arch arm64
+      - name: Configure
+        run: bash ios/configure_native.sh
       - name: Compile
         run: |
           jobs="$(sysctl -n hw.logicalcpu)"
           if [ "$jobs" -gt 6 ]; then jobs=6; fi
           cmake --build build-ios-native --target xr_3da --parallel "$jobs"
-      - name: Package unsigned IPA (engine only)
+      - name: Compiler cache statistics
+        if: always() && steps.tools.outputs.ccache == 'true'
+        continue-on-error: true
+        run: ccache --show-stats
+      - uses: actions/cache/save@v4
+        if: always() && steps.tools.outputs.ccache == 'true' && steps.compiler-cache.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+      - name: Package
         run: |
           mkdir -p dist
           engine="bin/arm64/Release/StalkerMobile"
           test -s "$engine"
           xcrun lipo "$engine" -verify_arch arm64
-          IOS_STAMP_SDK=26.0 python3 ios/package_ipa.py soc "$engine" res "dist/XRayMobileCore-SoC.ipa" --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
-          python3 -m zipfile -t "dist/XRayMobileCore-SoC.ipa"
+          IOS_STAMP_SDK=preserve IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)" python3 ios/package_ipa.py soc "$engine" . dist/XRayMobileCore-SoC.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          python3 -m zipfile -t dist/XRayMobileCore-SoC.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: XRayMobileCore-SoC-iOS-unsigned
