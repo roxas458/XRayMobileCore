@@ -103,7 +103,7 @@ class SeqParallelThread
         }
 
         // Не оставляем в планировщике TLS-регистрацию уже остановленного потока.
-        TaskScheduler->UnregisterThisThreadAsWorker();
+        TaskScheduler->UnregisterThisThreadAsAuxWorker();
     }
 
     static s32 g_task_pin_big_seen()
