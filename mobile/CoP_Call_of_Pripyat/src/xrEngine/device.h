@@ -72,6 +72,9 @@ private:
     CTimer TimerMM;
 
     void SetupStates();
+#if defined(XR_PLATFORM_ANDROID)
+    void StopParallelFrameThread();
+#endif
 
 public:
     // Main window
