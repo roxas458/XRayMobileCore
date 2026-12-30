@@ -56,8 +56,8 @@ public:
 
     void RegisterThisThreadAsWorker();
     // Поток вне пула (поток параллельной последовательности кадра): становится рабочим -- задачи из его очереди могут
-    // брать остальные (иначе задачи, поставленные из него, никто не выполнит: предзаполнение звука зависало),
-    // -- но TaskManager при остановке его не ждёт.
+    // брать остальные (иначе задачи, поставленные из него, никто не выполнит: предзаполнение звука зависало).
+    // TaskManager не ждёт такой поток: владелец обязан остановить, unregister и join его до уничтожения планировщика.
     void RegisterThisThreadAsAuxWorker();
     void UnregisterThisThreadAsWorker();
     // Pair with RegisterThisThreadAsAuxWorker so shutdown accounting stays exact.
