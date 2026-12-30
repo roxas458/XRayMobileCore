@@ -33,9 +33,10 @@ jobs:
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
       - name: Preflight
         run: |
-          for script in android/configure.sh android/prepare.sh; do
+          for script in android/configure.sh android/prepare.sh android/tools/push-gamedata.sh; do
             bash -n "$script"
           done
+          python3 -m py_compile android/tools/pack_full_apk.py
           test -s res/fsgame.ltx
           test -s res/gamedata/shaders/gl/accum_base.ps
           test -s res/gamedata/shaders/gl_r1/accum_base.ps
