@@ -17,6 +17,7 @@
 
 #include "Task.hpp"
 #include "TaskManager.hpp"
+#include "TaskManagerThreadCount.hpp"
 #if defined(XR_PLATFORM_ANDROID)
 #include <sched.h>
 #include <unistd.h>
@@ -220,7 +221,8 @@ void TaskManager::SpawnThreads()
 {
     ZoneScoped;
 
-    const u32 threads = std::thread::hardware_concurrency() - OTHER_THREADS_COUNT;
+    const u32 hardwareThreadCount = std::thread::hardware_concurrency();
+    const u32 threads = xrmobile::taskWorkerThreadCount(hardwareThreadCount, static_cast<u32>(OTHER_THREADS_COUNT));
     workerThreads.reserve(threads);
 
     for (u32 i = 0; i < threads; ++i)
