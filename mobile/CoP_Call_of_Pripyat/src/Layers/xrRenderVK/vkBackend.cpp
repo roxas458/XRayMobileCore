@@ -7066,7 +7066,12 @@ void vk_backend_init()
     {
         VkQueryPoolCreateInfo tsInfo{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
         tsInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        if (HW.timestampValidBits > 0 && HW.timestampValidBits <= 64 && HW.gpuProperties.limits.timestampPeriod > 0.f)
+        // Timestamp profiling covers intervals up to one second. A smaller
+        // valid-bit counter would wrap multiple times on a long frame and its
+        // modulo delta would silently under-report GPU time.
+        constexpr double maxTimestampIntervalNs = 1'000'000'000.0;
+        if (xrmobile::timestampWindowCovers(HW.timestampValidBits,
+                double(HW.gpuProperties.limits.timestampPeriod), maxTimestampIntervalNs))
         {
             tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
             if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.tsPool), "vkCreateQueryPool (время)"))
@@ -7076,7 +7081,7 @@ void vk_backend_init()
                 b.gpuFramePool = VK_NULL_HANDLE;
         }
         else
-            Msg("* Vulkan: GPU timestamps unavailable on selected queue");
+            Msg("* Vulkan: GPU timestamps disabled (unsupported queue or counter wrap window below one second)");
         tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
         tsInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
         if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.occPoolSamples), "vkCreateQueryPool (фрагменты)"))
