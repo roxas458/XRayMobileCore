@@ -1,3 +1,4 @@
+#include <chrono>
 #include "stdafx.h"
 #include "xrCore/ios_sysprop.h"
 
@@ -806,6 +807,8 @@ struct pf_state
     bool started{};
 #if defined(XR_PLATFORM_IOS)
     unsigned pressure_epoch{};
+    std::chrono::steady_clock::time_point pressure_until{};
+    unsigned active_preparations{};
 #endif
 };
 // Не разрушается при выходе: потоки живут до конца процесса.
@@ -830,7 +833,16 @@ void pf_worker()
         std::shared_ptr<pf_entry> e;
         {
             std::unique_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+            st.cv.wait(lock, [&] {
+                const bool pressure = std::chrono::steady_clock::now() < st.pressure_until;
+                return (!pressure || st.active_preparations == 0) &&
+                    (!st.queue.empty() || !st.queue_hi.empty() || !st.queue_lo.empty());
+            });
+            ++st.active_preparations;
+#else
             st.cv.wait(lock, [&] { return !st.queue.empty() || !st.queue_hi.empty() || !st.queue_lo.empty(); });
+#endif
             auto& q = !st.queue_hi.empty() ? st.queue_hi : (!st.queue.empty() ? st.queue : st.queue_lo);
             // Первой готовим ту, о которой кадр спрашивал последней: после поворота камеры видимое не ждёт за
             // текстурами, которые уже ушли из поля зрения (очередь шла строго по порядку заказа).
@@ -858,6 +870,10 @@ void pf_worker()
                     wait_max.exchange(0) / 1000);
         }
         std::scoped_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+        --st.active_preparations;
+        st.cv.notify_all();
+#endif
         if (e->warm)
         {
             // Копия уже лежит в кэше (vk_texture_prepare): сама подготовленная текстура никому не нужна.
@@ -894,6 +910,7 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     if (epoch != st.pressure_epoch)
     {
         st.pressure_epoch = epoch;
+        st.pressure_until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
         const u32 now = Device.dwTimeContinual;
         size_t released = 0;
         for (auto it = st.map.begin(); it != st.map.end();)
@@ -970,6 +987,10 @@ bool vk_texture_lite_warm(LPCSTR name)
     pf_state& st = pf();
     {
         std::scoped_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+        if (std::chrono::steady_clock::now() < st.pressure_until)
+            return false;
+#endif
         if (st.warm_inflight >= 2 || st.queue.size() > 8 || st.queue_hi.size() > 8)
             return false;
     }
