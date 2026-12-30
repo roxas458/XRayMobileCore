@@ -886,13 +886,18 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     if (st.map.count(key))
         return true;
     // Готовые, но не взятые (текстуру выгрузили или она больше не нужна) -- не копим.
+#if defined(XR_PLATFORM_IOS)
+    if (st.map.size() > 96 || st.ready_bytes > (96u << 20))
+#else
     if (st.map.size() > 96)
+#endif
     {
         const u32 now = Device.dwTimeContinual;
         for (auto it = st.map.begin(); it != st.map.end();)
         {
             const auto& e = it->second;
-            if (e->state != vk_prefetch_state::pending && now - e->stamp > 20000)
+            if (e->state != vk_prefetch_state::pending &&
+                now - e->stamp > 20000 && now - e->touched > 20000)
             {
                 st.ready_bytes -= e->bytes;
                 it = st.map.erase(it);
@@ -907,7 +912,11 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     {
         st.started = true;
         const u32 cores = std::max(1u, std::thread::hardware_concurrency());
+        #if defined(XR_PLATFORM_IOS)
+        const u32 workers = std::min(cores, 2u);
+#else
         const u32 workers = cores >= 8 ? 5 : (cores >= 6 ? 4 : 3);
+#endif
         for (u32 i = 0; i < workers; ++i)
             std::thread(pf_worker).detach();
     }
@@ -945,7 +954,11 @@ bool vk_texture_lite_warm(LPCSTR name)
     {
         st.started = true;
         const u32 cores = std::max(1u, std::thread::hardware_concurrency());
+        #if defined(XR_PLATFORM_IOS)
+        const u32 workers = std::min(cores, 2u);
+#else
         const u32 workers = cores >= 8 ? 5 : (cores >= 6 ? 4 : 3);
+#endif
         for (u32 i = 0; i < workers; ++i)
             std::thread(pf_worker).detach();
     }
@@ -971,8 +984,7 @@ vk_prefetch_state vk_texture_prefetch_state(LPCSTR name, bool preview)
     const auto it = st.map.find(pf_key(name, preview));
     if (it == st.map.end())
         return vk_prefetch_state::none;
-    if (it->second->state == vk_prefetch_state::pending)
-        it->second->touched = Device.dwTimeContinual;
+    it->second->touched = Device.dwTimeContinual;
     return it->second->state;
 }
 
