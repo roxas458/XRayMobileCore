@@ -20,6 +20,20 @@
 // Считаем такой файл одноуровневым.
 static gli::texture vk_load_dds_safe(const char* data, size_t size)
 {
+#if defined(XR_PLATFORM_IOS)
+    if (!data || size < 128 || memcmp(data, "DDS ", 4) != 0)
+        return {};
+    u32 headerSize = 0, width = 0, height = 0, depth = 0;
+    memcpy(&headerSize, data + 4, 4);
+    memcpy(&height, data + 12, 4);
+    memcpy(&width, data + 16, 4);
+    memcpy(&depth, data + 24, 4);
+    if (headerSize != 124 || !width || !height || width > 16384 || height > 16384 || depth > 2048)
+    {
+        Msg("! iOS DDS: invalid or unsupported dimensions %u x %u x %u", width, height, depth);
+        return {};
+    }
+#endif
     if (size >= 128 && memcmp(data, "DDS ", 4) == 0)
     {
         u32 flags = 0, mips = 0;
@@ -306,6 +320,8 @@ static bool vk_astc_encode_all(const Tex& texture, size_t skip, u8 kind, bool sr
     if (!kind || kind == 4 || kind == 5 || vk_bc_decoded_bpp(kind) != 4)
         return false;
     levels.clear();
+    if (!texture.layers() || !texture.faces())
+        return false;
     // Bound optional ASTC conversion scratch and retained output before allocating.
     // Oversized textures retain the existing non-ASTC fallback.
     constexpr size_t budget = size_t(96) << 20;
