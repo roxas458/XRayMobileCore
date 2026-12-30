@@ -30,4 +30,12 @@ constexpr unsigned int taskWorkerThreadCount(unsigned int hardwareThreadCount,
         ? normalizedThreadCount - reservedThreadCount
         : 0u;
 }
+
+constexpr unsigned int taskAffinityCpuCount(long configuredCpuCount) noexcept
+{
+    if (configuredCpuCount <= 0)
+        return 0u;
+
+    return configuredCpuCount > 64 ? 64u : static_cast<unsigned int>(configuredCpuCount);
+}
 } // namespace xrmobile

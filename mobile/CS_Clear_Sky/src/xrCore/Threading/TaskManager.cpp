@@ -156,9 +156,7 @@ unsigned long long big_core_mask()
     static unsigned long long mask = [] {
         long freq[64]{};
         long best = 0;
-        int n = int(sysconf(_SC_NPROCESSORS_CONF));
-        if (n > 64)
-            n = 64;
+        const int n = static_cast<int>(xrmobile::taskAffinityCpuCount(sysconf(_SC_NPROCESSORS_CONF)));
         for (int i = 0; i < n; ++i)
         {
             char path[96];
@@ -184,8 +182,11 @@ unsigned long long big_core_mask()
 void apply_worker_affinity(int mode)
 {
     const unsigned long long big = big_core_mask();
-    const int n = int(sysconf(_SC_NPROCESSORS_CONF));
-    const unsigned long long all = n >= 64 ? ~0ull : ((1ull << n) - 1);
+    const int n = static_cast<int>(xrmobile::taskAffinityCpuCount(sysconf(_SC_NPROCESSORS_CONF)));
+    if (n == 0)
+        return;
+
+    const unsigned long long all = n == 64 ? ~0ull : ((1ull << n) - 1);
     const int big_count = __builtin_popcountll(big);
     // Авто: только когда быстрых ядер хватает на главный поток и рабочих (3 и больше) и они не все ядра.
     const bool big_only = big != 0 && big != all && (mode > 0 || (mode < 0 && big_count >= 3));
