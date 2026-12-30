@@ -78,6 +78,8 @@ class phase_timer
     u32 calls0{};
     u32 draws0{};
     u32 passes0{};
+    u64 tx0{}, ds0{}, pl0{}, st0{};
+    u32 pipes0{};
 
 public:
     // Режим 3: фазы копятся за кадр и печатаются, только если кадр вышел в
@@ -130,6 +132,9 @@ public:
         if (ps_r2_phase_profile == 3)
         {
             frame_check();
+            u32 sk = 0;
+            vk_backend_stats(draws0, passes0, pipes0, sk);
+            vk_backend_draw_breakdown(tx0, ds0, pl0, st0);
             timer.Start();
             return;
         }
@@ -146,6 +151,17 @@ public:
         const float ms = timer.GetElapsed_sec() * 1000.f;
         if (ps_r2_phase_profile == 3)
         {
+            if (ms > 20.f)
+            {
+                u32 d = 0, ps = 0, pi = 0, sk = 0;
+                u64 tx = 0, dsc = 0, pl = 0, st = 0;
+                vk_backend_stats(d, ps, pi, sk);
+                vk_backend_draw_breakdown(tx, dsc, pl, st);
+                const double k = 1000.0 / double(CPU::qpc_freq);
+                Msg("* Фаза «%s» %.1f мс: текстуры %.1f, дескрипторы %.1f, конвейеры %.1f (создано %u), состояния %.1f; отрисовок %u, проходов %u",
+                    name, ms, double(tx - tx0) * k, double(dsc - ds0) * k, double(pl - pl0) * k, pi - pipes0, double(st - st0) * k,
+                    d - draws0, ps - passes0);
+            }
             frame_log& l = log();
             if (l.count < std::size(l.names))
             {

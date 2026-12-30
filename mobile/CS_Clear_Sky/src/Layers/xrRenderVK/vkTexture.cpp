@@ -648,6 +648,11 @@ bool vk_texture_load_now(LPCSTR name)
     return false;
 }
 
+bool vk_texture_prefetch_early(LPCSTR name)
+{
+    return name && !strncasecmp(name, "wpn\\", 4);
+}
+
 // ---- Предзагрузка текстур на рабочих потоках (5.11) ----
 // Поток кадра заказывает текстуру (vk_texture_prefetch), рисует серую заглушку или предпросмотр, а чтение файла, разбор DDS и
 // распаковка BC / конвертация в ASTC идут на двух своих потоках. Готовую текстуру texture_load берёт из очереди и только

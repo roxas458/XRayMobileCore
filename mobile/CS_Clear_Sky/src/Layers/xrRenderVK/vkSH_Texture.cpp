@@ -21,6 +21,9 @@
 #include <algorithm>
 #endif
 
+// Вернуть системе освобождённые страницы кучи (xr_ioc_cmd.cpp); объявлено вне пространства имён рендера.
+extern ENGINE_API void android_purge_heap(bool log);
+
 namespace xray::render::RENDER_NAMESPACE
 {
 void resptrcode_texture::create(LPCSTR _name)
@@ -407,6 +410,20 @@ void CTexture::apply_load(CBackend& cmd_list, u32 dwStage)
         vk_prefetch_state st = vk_texture_prefetch_state(cName.c_str(), false);
         if (st == vk_prefetch_state::none && vk_texture_prefetch(cName.c_str(), false))
             st = vk_prefetch_state::pending;
+        const u64 wait_from = CPU::QPC();
+        while (st == vk_prefetch_state::pending && (CPU::QPC() - wait_from) < 8 * CPU::qpc_freq / 1000)
+        {
+            std::this_thread::sleep_for(std::chrono::microseconds(150));
+            st = vk_texture_prefetch_state(cName.c_str(), false);
+        }
+    }
+#endif
+#if defined(XR_PLATFORM_ANDROID)
+    // Оружие: заказ на рабочий поток сделан при появлении модели (CTexture::Preload) -- если он ещё идёт, ждём его недолго,
+    // а не распаковываем ту же текстуру второй раз в потоке кадра. Не заказывали -- грузим сразу, как раньше.
+    if (!flags.bLoaded && g_vk_tex_async && g_pGameLevel && vk_texture_prefetch_early(cName.c_str()))
+    {
+        vk_prefetch_state st = vk_texture_prefetch_state(cName.c_str(), false);
         const u64 wait_from = CPU::QPC();
         while (st == vk_prefetch_state::pending && (CPU::QPC() - wait_from) < 8 * CPU::qpc_freq / 1000)
         {
@@ -867,6 +884,16 @@ void CTexture::vk_evict_unused()
     const u64 budget = vk_effective_budget_bytes();
     const bool over_budget = budget && reserved > budget;
     const bool low_ram = avail >= 0 && avail < g_vk_evict_mb;
+    if (low_ram)
+    {
+        // Нехватка ОЗУ: заодно вернуть системе освобождённые страницы кучи (не чаще раза в 5 с).
+        static u32 last_purge = 0;
+        if (now - last_purge > 5000)
+        {
+            last_purge = now;
+            android_purge_heap(false);
+        }
+    }
     if (!low_ram && !over_budget)
         return;
     // Выше бюджета -- всё, чего не было в кадре 3 с, от самого старого, пока не станет на 15% ниже бюджета.
@@ -964,7 +991,8 @@ void CTexture::Preload()
     // при первой отрисовке -- иначе NPC какое-то время рисовался белым (серая заглушка, Poco X4 GT, 5.11). Загрузка уровня и
     // прогрев (Device.dwPrecacheFrame, bReady) в предзагрузку не идут: там тысячи текстур.
     if (g_vk_tex_async && g_pGameLevel && g_pGameLevel->bReady && !Device.dwPrecacheFrame && cName.size() &&
-        cName.c_str()[0] != '$' && RImplementation.Resources->lazy_textures() && !vk_texture_load_now(cName.c_str()))
+        cName.c_str()[0] != '$' && RImplementation.Resources->lazy_textures() &&
+        (!vk_texture_load_now(cName.c_str()) || vk_texture_prefetch_early(cName.c_str())))
         vk_texture_prefetch(cName.c_str(), false);
 }
 

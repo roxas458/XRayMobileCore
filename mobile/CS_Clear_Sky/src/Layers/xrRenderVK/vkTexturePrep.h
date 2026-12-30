@@ -46,6 +46,9 @@ vk_prefetch_state vk_texture_prefetch_state(LPCSTR name, bool preview);
 std::shared_ptr<vk_tex_prepared> vk_texture_prefetch_take(LPCSTR name, bool preview);
 // true -- грузить в потоке кадра без заглушки (эффекты, оружие, интерфейс, небо)
 bool vk_texture_load_now(LPCSTR name);
+// Текстуры оружия (wpn\...) нельзя показывать заглушкой, но готовить их на рабочем потоке можно заранее, при появлении модели:
+// у модов они большие (2048, 50-80 мс распаковки в потоке кадра на каждое первое показание, Бар в «Пути во мгле», 13.11).
+bool vk_texture_prefetch_early(LPCSTR name);
 extern bool g_vk_tex_async;
 
 // Уменьшенные копии текстур (мип-уровни до 64 пикселей) в оперативной памяти: вместо серой заглушки, пока полная текстура

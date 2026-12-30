@@ -18,6 +18,9 @@
 #endif
 
 #include "Render.h"
+#if defined(XR_PLATFORM_ANDROID)
+#include "MobilePerformanceProfiler.h"
+#endif
 
 #include "xrCore/FS_impl.h"
 #include "xrCore/Threading/TaskManager.hpp"
@@ -26,6 +29,8 @@
 #include "xr_input.h"
 #include <chrono>
 #include <thread>
+#include <future>
+#include <string>
 #include <atomic>
 
 #include "IGame_Level.h"
@@ -476,6 +481,39 @@ void CRenderDevice::ProcessFrame()
     // plain CPU work. Which half it is decides where the work goes next, and
     // guessing at that has already cost a night.
     const u64 t_move_begin = CPU::QPC();
+    static xrmobile::MobilePerformanceProfiler mobileProfiler;
+    static unsigned mobileSamples = 0;
+    static std::future<bool> mobileExport;
+    static u64 mobilePreviousEnd = 0;
+    const bool profiling = g_frame_profile && b_is_Active;
+    if (!profiling) mobilePreviousEnd = 0;
+    if (!profiling && mobileProfiler.size())
+    {
+        string_path path;
+        FS.update_path(path, "$app_data_root$", "mobile_performance.csv");
+        if (!mobileExport.valid() || mobileExport.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        {
+            if (mobileExport.valid())
+                Msg("* Previous mobile CSV export: %s", mobileExport.get() ? "ok" : "failed");
+            try
+            {
+                mobileExport = std::async(std::launch::async,
+                    [snapshot = mobileProfiler, filename = std::string(path)]() {
+                        try {
+                            auto* out = std::fopen(filename.c_str(), "w");
+                            if (!out) return false;
+                            bool written = false;
+                            try { written = snapshot.writeCsv(out); } catch (...) {}
+                            return std::fclose(out) == 0 && written;
+                        } catch (...) { return false; }
+                    });
+            }
+            catch (...) { Msg("! Mobile profiler: cannot start CSV export"); }
+        }
+        else Msg("! Mobile profiler: previous export still running; capture discarded");
+        mobileProfiler.reset();
+        mobileSamples = 0;
+    }
 #endif
 
 #if defined(XR_PLATFORM_ANDROID)
@@ -555,6 +593,8 @@ void CRenderDevice::ProcessFrame()
 
 #if defined(XR_PLATFORM_ANDROID)
     s_seq_parallel.wait();
+    const u64 mobileJoinEnd = profiling ? CPU::QPC() : 0;
+    const u64 mobileRenderWait = profiling ? g_frame_wait_ticks : 0;
 #else
     TaskScheduler->Wait(processSeqParallel);
 #endif
@@ -669,6 +709,9 @@ void CRenderDevice::ProcessFrame()
 #endif
 
     const u64 frameEndTime = TimerGlobal.GetElapsed_ms();
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 mobilePacingBegin = profiling ? CPU::QPC() : 0;
+#endif
     const u64 frameTime = frameEndTime - frameStartTime;
 
     u32 updateDelta = 1000 / ps_fps_limit;
@@ -735,6 +778,33 @@ void CRenderDevice::ProcessFrame()
         Sleep(1);
 #endif
     }
+#if defined(XR_PLATFORM_ANDROID)
+    if (profiling && CPU::qpc_freq > 0)
+    {
+        const u64 end = CPU::QPC();
+        const double ms = 1000.0 / double(CPU::qpc_freq);
+        const u64 previousEnd = mobilePreviousEnd;
+        mobilePreviousEnd = end;
+        if (previousEnd && end > previousEnd)
+        {
+            mobileProfiler.push({double(end - previousEnd) * ms,
+                double(t_move_end - t_move_begin) * ms,
+                double(t_render_end - t_render_begin) * ms,
+                double(mobileJoinEnd - t_render_end) * ms,
+                double(end - mobilePacingBegin) * ms,
+                double(mobileRenderWait) * ms});
+            if (++mobileSamples == 120)
+            {
+                const auto stats = mobileProfiler.summary();
+                Msg("* Mobile profiler (frame interval): FPS %.2f | 1%% low %.2f | P99 %.2f ms",
+                    stats.fps, stats.low1Fps, stats.p99Ms);
+                mobileSamples = 0;
+            }
+        }
+    }
+    else mobilePreviousEnd = 0;
+#endif
+
 }
 
 void CRenderDevice::ProcessEvent(const SDL_Event& event)
