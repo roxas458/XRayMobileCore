@@ -71,10 +71,24 @@ jobs:
           key: ${{ steps.static-cache.outputs.cache-primary-key }}
       - name: Preflight
         run: |
-          for script in ios/configure_native.sh ios/fetch_native_deps.sh ios/build_archive_libs_native.sh; do bash -n "$script"; done
+          set -euo pipefail
+          for script in ios/configure_native.sh ios/fetch_native_deps.sh ios/build_archive_libs_native.sh; do
+            if [[ ! -s "$script" ]]; then
+              echo "::error file=$script::Required iOS build script is missing"
+              exit 1
+            fi
+            bash -n "$script"
+          done
           python3 -m py_compile ios/package_ipa.py
-          test -d ios/res/gamedata
-          test -s ios/res/gamedata/Icon-60@2x.png
+          if [[ ! -d res/gamedata ]]; then
+            echo "::error file=res/gamedata::Game resources directory is missing"
+            exit 1
+          fi
+          icon="ios/res/cs/Icon-60@2x.png"
+          if [[ ! -s "$icon" ]]; then
+            echo "::error file=$icon::Game app icon is missing"
+            exit 1
+          fi
           printf '#include <iconv.h>\nint main(void) { iconv_t c = iconv_open("UTF-8", "UTF-8"); return iconv_close(c); }\n' > "$RUNNER_TEMP/iconv-check.c"
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 "$RUNNER_TEMP/iconv-check.c" -liconv -o "$RUNNER_TEMP/iconv-check"
           xcrun lipo "$RUNNER_TEMP/iconv-check" -verify_arch arm64
