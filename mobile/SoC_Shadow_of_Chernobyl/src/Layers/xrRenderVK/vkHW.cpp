@@ -295,6 +295,7 @@ void CHW::CreateDevice(SDL_Window* window)
                 gpu = candidate;
                 gpuProperties = properties;
                 queueFamily = i;
+                timestampValidBits = families[i].timestampValidBits;
                 break;
             }
         }
