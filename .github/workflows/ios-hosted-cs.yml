@@ -43,6 +43,9 @@ jobs:
           mvk="$(find "$deps" -type f -path '*/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a' -print -quit)"
           test -n "$mvk"
           echo "IOS_MOLTENVK=${mvk%/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a}" >> "$GITHUB_ENV"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "ndk;27.3.13750724"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
           echo "XZ_SOURCE=$deps/xz" >> "$GITHUB_ENV"
           echo "LIBARCHIVE_SOURCE=$deps/archive" >> "$GITHUB_ENV"
           echo "ASTCENC_SOURCE=$deps/astc" >> "$GITHUB_ENV"
@@ -104,7 +107,7 @@ jobs:
           engine="bin/arm64/Release/StalkerMobile"
           test -s "$engine"
           xcrun lipo "$engine" -verify_arch arm64
-          IOS_STAMP_SDK=preserve python3 ios/package_ipa.py cs "$engine" res "dist/XRayMobileCore-CS.ipa" --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          IOS_STAMP_SDK=26.0 python3 ios/package_ipa.py cs "$engine" res "dist/XRayMobileCore-CS.ipa" --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
           python3 -m zipfile -t "dist/XRayMobileCore-CS.ipa"
       - uses: actions/upload-artifact@v4
         with:
