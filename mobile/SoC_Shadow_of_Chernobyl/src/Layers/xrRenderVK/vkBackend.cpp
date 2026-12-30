@@ -1,3 +1,4 @@
+#include "vkTimestampMath.h"
 #include "stdafx.h"
 #pragma hdrstop
 
@@ -1508,6 +1509,8 @@ void ts_write(vk_context& c, pcstr label)
 void gpu_frame_begin(vk_context& c)
 {
     vk_backend_data& b = B();
+    // Do not leak a previous frame's GPU time when this slot has no completed sample.
+    g_perf_gpu_ms = -1.f;
     if (!b.gpuFramePool)
         return;
     const u32 slot = HW.frameSlot;
@@ -1515,9 +1518,10 @@ void gpu_frame_begin(vk_context& c)
     {
         u64 values[2]{};
         if (vkGetQueryPoolResults(HW.device, b.gpuFramePool, slot * 2, 2, sizeof(values), values, sizeof(u64),
-                VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && values[1] > values[0])
+                VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
         {
-            g_perf_gpu_ms = float(double(values[1] - values[0]) * double(HW.gpuProperties.limits.timestampPeriod) / 1e6);
+            const u64 delta = xrmobile::timestampDelta(values[1], values[0], HW.timestampValidBits);
+            g_perf_gpu_ms = float(double(delta) * double(HW.gpuProperties.limits.timestampPeriod) / 1e6);
         }
         b.gpuFrameWritten[slot] = false;
     }
@@ -1559,7 +1563,10 @@ void ts_collect(vk_context& c)
             u32 order[vk_backend_data::TS_MAX];
             for (u32 i = 0; i < n; ++i)
                 order[i] = i;
-            std::stable_sort(order, order + n, [&](u32 l, u32 r) { return values[l] < values[r]; });
+            const auto elapsed = [&](u32 i) {
+                return xrmobile::timestampDelta(values[i], values[0], HW.timestampValidBits);
+            };
+            std::stable_sort(order, order + n, [&](u32 l, u32 r) { return elapsed(l) < elapsed(r); });
             u64 samples[vk_backend_data::TS_MAX]{};
             const u32 occN = std::min(b.occCount[slot].load(), vk_backend_data::TS_MAX);
             if (b.occPool && occN)
@@ -1570,7 +1577,7 @@ void ts_collect(vk_context& c)
             const double period = double(HW.gpuProperties.limits.timestampPeriod) / 1e6; // нс -> мс
             for (u32 i = 1; i < n; ++i)
             {
-                const double ms = double(values[order[i]] - values[order[i - 1]]) * period;
+                const double ms = double(elapsed(order[i]) - elapsed(order[i - 1])) * period;
                 pcstr label = b.tsLabel[slot][order[i]];
                 const s32 occ = b.tsOccOf[slot][order[i]];
                 const double px = occ >= 0 && u32(occ) < occN ? double(samples[occ]) : 0.0;
@@ -7000,12 +7007,19 @@ void vk_backend_init()
     {
         VkQueryPoolCreateInfo tsInfo{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
         tsInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
-        if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.tsPool), "vkCreateQueryPool (время)"))
-            b.tsPool = VK_NULL_HANDLE;
-        tsInfo.queryCount = 2 * CHW::FRAMES_IN_FLIGHT;
-        if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.gpuFramePool), "vkCreateQueryPool (кадр)"))
-            b.gpuFramePool = VK_NULL_HANDLE;
+        constexpr double maxTimestampIntervalNs = 1'000'000'000.0;
+        if (xrmobile::timestampWindowCovers(HW.timestampValidBits,
+                double(HW.gpuProperties.limits.timestampPeriod), maxTimestampIntervalNs))
+        {
+            tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
+            if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.tsPool), "vkCreateQueryPool (время)"))
+                b.tsPool = VK_NULL_HANDLE;
+            tsInfo.queryCount = 2 * CHW::FRAMES_IN_FLIGHT;
+            if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.gpuFramePool), "vkCreateQueryPool (кадр)"))
+                b.gpuFramePool = VK_NULL_HANDLE;
+        }
+        else
+            Msg("* Vulkan: GPU timestamps disabled (unsupported queue or counter wrap window below one second)");
         tsInfo.queryCount = vk_backend_data::TS_MAX * CHW::FRAMES_IN_FLIGHT;
         tsInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
         if (!vk_ok(vkCreateQueryPool(HW.device, &tsInfo, nullptr, &b.occPoolSamples), "vkCreateQueryPool (фрагменты)"))
