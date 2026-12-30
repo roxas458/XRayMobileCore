@@ -1,6 +1,9 @@
 name: Android ARM64 - Shadow of Chernobyl
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 permissions:
   contents: read
 jobs:
