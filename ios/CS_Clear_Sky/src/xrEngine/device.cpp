@@ -1,4 +1,8 @@
 #include "stdafx.h"
+#if defined(XR_PLATFORM_IOS)
+#include "MobilePerformanceProfiler.h"
+#include "AsyncProfileCsv.h"
+#endif
 #if defined(XR_PLATFORM_MOBILE)
 #if defined(XR_PLATFORM_MOBILE) || defined(XR_PLATFORM_LINUX)
 #include <sys/resource.h>
@@ -581,7 +585,12 @@ void CRenderDevice::ProcessFrame()
         if (lastEnd)
         {
             const double frameNs = double(now - lastEnd) * qpcToNs;
-            period = period > 0.0 ? period * 0.95 + frameNs * 0.05 : frameNs;
+            // Keep suspension and exceptional stalls out of the pacing estimate.
+            // Raw frame duration remains available to the diagnostic profiler.
+            if (frameNs > 0.0 && frameNs <= 100e6)
+                period = period > 0.0 ? period * 0.95 + frameNs * 0.05 : frameNs;
+            else if (period <= 0.0)
+                period = 1e9 / 60.0;
             const double waitNs = double(g_frame_wait_ticks) * qpcToNs;
             // Сон ограничителя FPS -- не работа (24.10): прежде он считался работой, цель шла от периода ограничения,
             // и система то разгоняла ядра без толку, то, наоборот, не успевала. Теперь с ограничением цель --
@@ -590,10 +599,42 @@ void CRenderDevice::ProcessFrame()
             double target = std::clamp(period * 0.9, 8.3e6, 33.3e6);
             if (ps_fps_cap && ps_fps_cap_value > 0)
                 target = std::clamp(0.75e9 / double(ps_fps_cap_value), 4e6, 33.3e6);
+            const double pacingMs = double(s_cap_sleep_ns) / 1e6;
             s_cap_sleep_ns = 0;
             android_perf_frame(u64(workNs), u64(target));
             perf_report_frame(now - lastEnd, g_frame_wait_ticks, t_move_end - t_move_begin,
                 t_render_end - t_render_begin, now - t_render_end);
+#if defined(XR_PLATFORM_IOS)
+            // Opt-in baseline; no changes to simulation or render scheduling.
+            static xrmobile::MobilePerformanceProfiler profiler;
+            static unsigned reportCount = 0;
+            if (g_frame_profile && b_is_Active && !Paused() && g_pGameLevel && frameNs < 1e9)
+            {
+                const double toMs = qpcToNs / 1e6;
+                profiler.push({frameNs / 1e6, double(t_move_end - t_move_begin) * toMs,
+                    double(t_render_end - t_render_begin) * toMs, double(now - t_render_end) * toMs,
+                    pacingMs, waitNs / 1e6});
+                if (++reportCount == 600)
+                {
+                    const auto summary = profiler.summary();
+                    Msg("* iOS baseline: %.2f FPS | 1%% low %.2f | p99 %.2f ms | samples %u",
+                        summary.fps, summary.low1Fps, summary.p99Ms, unsigned(profiler.size()));
+                    string_path csvPath;
+                    FS.update_path(csvPath, "$app_data_root$", "ios_frame_profile.csv");
+                    static xrmobile::AsyncProfileCsv writer;
+                    if (writer.takeFailure()) Msg("! iOS asynchronous CSV write failed");
+                    if (!writer.trySubmit(csvPath, profiler)) Msg("! iOS profile CSV queue busy; window skipped");
+                    profiler.reset();
+                    reportCount = 0;
+                }
+            }
+            else
+            {
+                profiler.reset();
+                reportCount = 0;
+            }
+#endif
+
 
             // Ровность кадров (frame_profile): распределение длины кадра за
             // 120 кадров и разбор каждого рывка -- кадра в полтора раза длиннее
