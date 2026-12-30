@@ -2,12 +2,16 @@
 
 #include "Render.h"
 #include "device.h"
+#if defined(XR_PLATFORM_ANDROID)
+#include "AndroidOverride.h"
+#endif
 #include "xr_input.h"
 
 void CRenderDevice::Destroy()
 {
 #if defined(XR_PLATFORM_ANDROID)
     StopParallelFrameThread();
+    android_shutdown_diag();
 #endif
     if (!b_is_Ready)
         return;
