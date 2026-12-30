@@ -15,6 +15,7 @@ Layout of the bundle (see src/xrEngine/ios_platform.mm for how it is used at run
     Payload/StalkerMobile.app/Icon-*.png
     Payload/StalkerMobile.app/Data/...           game data, read-only
     Payload/StalkerMobile.app/Data/ios_args.txt  launch arguments (-cs/-soc/-cop ...)
+    Payload/StalkerMobile.app/PortData/gamedata/... engine-owned mobile overlay
 
 The .ipa is not signed: installing signs it with the player's Apple ID (xtool install,
 Sideloadly, AltStore). No Xcode involved anywhere.
@@ -172,20 +173,22 @@ def validate_game_data(game, root):
         required.extend('gamedata.db%d' % i for i in range(10))
         required.extend('gamedata.db' + suffix for suffix in ('a', 'b', 'c', 'd'))
 
-    missing = [
-        relative for relative in required
-        if not os.path.isfile(os.path.join(root, *relative.split('/')))
-        or os.path.getsize(os.path.join(root, *relative.split('/'))) == 0
-    ]
+    missing = []
+    for relative in required:
+        path = os.path.join(root, *relative.split('/'))
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            missing.append(relative)
 
     if game == 'cs':
         patches = os.path.join(root, 'patches')
-        has_patch03 = any(
-            name.lower().startswith('xpatch_03') and name.lower().endswith('.db')
-            and os.path.isfile(os.path.join(patches, name))
-            and os.path.getsize(os.path.join(patches, name)) > 0
-            for name in os.listdir(patches) if os.path.isdir(patches)
-        )
+        has_patch03 = False
+        if os.path.isdir(patches):
+            has_patch03 = any(
+                name.lower().startswith('xpatch_03') and name.lower().endswith('.db')
+                and os.path.isfile(os.path.join(patches, name))
+                and os.path.getsize(os.path.join(patches, name)) > 0
+                for name in os.listdir(patches)
+            )
         if not has_patch03:
             missing.append('patches/xpatch_03*.db')
 
@@ -239,7 +242,7 @@ def main():
     ap.add_argument('--build', default=time.strftime('%Y%m%d%H%M'))
     ap.add_argument('--icons', default=None)
     ap.add_argument('--no-data', action='store_true',
-                    help='только движок: данные уже лежат в контейнере (Library/GameData)')
+                    help='только движок: оригинальные данные будут лежать в Files / Documents/GameData')
     ap.add_argument('--strip', default=os.path.expanduser('~/ios/llvm/bin/llvm-strip'))
     a = ap.parse_args()
 
@@ -259,22 +262,24 @@ def main():
             stamp_sdk(exe, STAMP_SDK)
 
         files = [] if a.no_data else walk_data(a.data)
-        port_files = []
-        if a.no_data:
-            overlay = dict(walk_data(os.path.join(HERE, '..', 'res', 'gamedata')))
-            overlay.update(walk_data(os.path.join(HERE, '..', 'android', 'gamedata')))
-            game_overlay = {'soc': 'gamedata_soc', 'cs': 'gamedata_cs'}.get(a.game)
-            if game_overlay:
-                overlay.update(walk_data(os.path.join(HERE, '..', 'android', game_overlay)))
-            from touch_assets import complete_touch_assets
-            complete_touch_assets(overlay, os.path.join(HERE, '..', 'src', 'xrGame', 'HUDManager.cpp'), tmp)
-            port_files = sorted(overlay.items())
-            for required_file in ('configs/touch_layout_default.ltx', 'scripts/mobile_adapt.script'):
-                if required_file not in overlay:
-                    raise RuntimeError('Missing mobile resource: ' + required_file)
-            for shader_dir in ('gl', 'gl_r1'):
-                if not any(rel.startswith('shaders/' + shader_dir + '/') for rel, _ in port_files):
-                    raise RuntimeError('Missing mobile shaders: ' + shader_dir)
+
+        # Keep the player's original game archives untouched. Port scripts, touch
+        # layout, fallback UI textures and mobile shaders live in PortData and are
+        # mounted over the selected GameData folder by ios_platform.mm at launch.
+        overlay = dict(walk_data(os.path.join(HERE, '..', 'res', 'gamedata')))
+        overlay.update(walk_data(os.path.join(HERE, '..', 'android', 'gamedata')))
+        game_overlay = {'soc': 'gamedata_soc', 'cs': 'gamedata_cs'}.get(a.game)
+        if game_overlay:
+            overlay.update(walk_data(os.path.join(HERE, '..', 'android', game_overlay)))
+        from touch_assets import complete_touch_assets
+        complete_touch_assets(overlay, os.path.join(HERE, '..', 'src', 'xrGame', 'HUDManager.cpp'), tmp)
+        port_files = sorted(overlay.items())
+        for required_file in ('configs/touch_layout_default.ltx', 'scripts/mobile_adapt.script'):
+            if required_file not in overlay:
+                raise RuntimeError('Missing mobile resource: ' + required_file)
+        for shader_dir in ('gl', 'gl_r1'):
+            if not any(rel.startswith('shaders/' + shader_dir + '/') for rel, _ in port_files):
+                raise RuntimeError('Missing mobile shaders: ' + shader_dir)
         total = sum(os.path.getsize(p) for _, p in files)
         print(f'{a.game}: {len(files)} файлов данных, {total / 2**30:.2f} ГБ; движок {os.path.getsize(exe) / 2**20:.0f} МБ')
 

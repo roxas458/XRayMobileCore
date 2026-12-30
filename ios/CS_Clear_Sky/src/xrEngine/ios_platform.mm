@@ -804,7 +804,6 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
             appName = NSBundle.mainBundle.infoDictionary[@"CFBundleName"] ?: @"S.T.A.L.K.E.R.";
         NSArray<NSString*>* requiredFiles = nil;
         BOOL requireClearSkyPatch03 = NO;
-        BOOL requireLocalization = ![bundleID isEqualToString:@"app.stalker.shadowofchernobyl"];
         if ([bundleID isEqualToString:@"app.stalker.callofpripyat"])
         {
             // Call of Pripyat 1.6.02.
@@ -880,7 +879,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                     break;
                 }
             }
-            if (requireLocalization && !hasLocalization)
+            if (!hasLocalization)
                 [result addObject:@"localization/<language>/*.db"];
             return result;
         };
