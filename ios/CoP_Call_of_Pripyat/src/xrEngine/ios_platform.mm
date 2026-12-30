@@ -820,6 +820,17 @@ bool xr_ios_write_zip(NSString* zipPath, NSArray<NSString*>* files) { return wri
 UIViewController* xr_ios_top_vc() { return top_view_controller(); }
 void xr_ios_show_report(); // ios_report.mm
 
+extern "C" bool xr_ios_memory_snapshot(double* footprint, double* available)
+{
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    *available = double(os_proc_available_memory()) / (1024.0 * 1024.0);
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return false;
+    *footprint = double(info.phys_footprint) / (1024.0 * 1024.0);
+    return true;
+}
+
 extern "C" unsigned xr_ios_take_memory_warnings()
 {
     return g_memory_warnings.exchange(0, std::memory_order_relaxed);
