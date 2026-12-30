@@ -581,7 +581,12 @@ void CRenderDevice::ProcessFrame()
         if (lastEnd)
         {
             const double frameNs = double(now - lastEnd) * qpcToNs;
-            period = period > 0.0 ? period * 0.95 + frameNs * 0.05 : frameNs;
+            // Keep suspension and exceptional stalls out of the pacing estimate.
+            // Raw frame duration remains available to the diagnostic profiler.
+            if (frameNs > 0.0 && frameNs <= 100e6)
+                period = period > 0.0 ? period * 0.95 + frameNs * 0.05 : frameNs;
+            else if (period <= 0.0)
+                period = 1e9 / 60.0;
             const double waitNs = double(g_frame_wait_ticks) * qpcToNs;
             // Сон ограничителя FPS -- не работа (24.10): прежде он считался работой, цель шла от периода ограничения,
             // и система то разгоняла ядра без толку, то, наоборот, не успевала. Теперь с ограничением цель --
