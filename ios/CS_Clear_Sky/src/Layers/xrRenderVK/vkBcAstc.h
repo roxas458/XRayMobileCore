@@ -17,7 +17,7 @@ namespace bc_astc
 using u8 = std::uint8_t;
 using u32 = std::uint32_t;
 
-inline int test_mode = 0; // только для проверки, см. block_to_astc
+inline thread_local int test_mode = 0; // только для проверки, см. block_to_astc
 
 inline void expand565(u32 c, u8 out[4])
 {
