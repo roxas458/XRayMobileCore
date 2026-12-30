@@ -798,32 +798,92 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
             stringByAppendingPathComponent:@"GameData"];
         [fm createDirectoryAtPath:external withIntermediateDirectories:YES attributes:nil error:nil];
 
-        // Validate the game's own archive layout before starting the engine.
         NSString* bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
-        NSArray<NSString*>* requiredFiles = @[@"fsgame.ltx", @"resources/configs.db", @"resources/resources.db0", @"levels/levels.db0"];
+        NSString* appName = NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"];
+        if (!appName.length)
+            appName = NSBundle.mainBundle.infoDictionary[@"CFBundleName"] ?: @"S.T.A.L.K.E.R.";
+        NSArray<NSString*>* requiredFiles = nil;
+        BOOL requireClearSkyPatch03 = NO;
         if ([bundleID isEqualToString:@"app.stalker.callofpripyat"])
+        {
+            // Call of Pripyat 1.6.02.
             requiredFiles = @[@"fsgame.ltx", @"resources/configs.db", @"resources/resources.db0",
                 @"resources/resources.db1", @"resources/resources.db2", @"resources/resources.db3",
                 @"resources/resources.db4", @"levels/levels.db0", @"levels/levels.db1", @"patches/xpatch_02.db"];
+        }
+        else if ([bundleID isEqualToString:@"app.stalker.clearsky"])
+        {
+            // Clear Sky 1.5.10.
+            requiredFiles = @[@"fsgame.ltx", @"resources/configs.db",
+                @"resources/resources.db0", @"resources/resources.db1", @"resources/resources.db2",
+                @"levels/levels.db0", @"levels/levels.db1", @"levels/levels.db2",
+                @"patches/xpatch_04.db", @"patches/xpatch_05.db", @"patches/xpatch_07.db",
+                @"patches/xpatch_08.db", @"patches/xpatch_10.db"];
+            requireClearSkyPatch03 = YES; // Steam suffix varies between distribution editions.
+        }
+        else
+        {
+            // Shadow of Chernobyl 1.0006.
+            NSMutableArray<NSString*>* socFiles = [NSMutableArray arrayWithObject:@"fsgame.ltx"];
+            for (int i = 0; i <= 9; ++i)
+                [socFiles addObject:[NSString stringWithFormat:@"gamedata.db%d", i]];
+            for (NSString* suffix in @[@"a", @"b", @"c", @"d"])
+                [socFiles addObject:[@"gamedata.db" stringByAppendingString:suffix]];
+            requiredFiles = socFiles;
+        }
         NSString* bundledDescriptor = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/fsgame.ltx"];
-        NSString* appName = NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"];
-        if (!appName.length)
-            appName = NSBundle.mainBundle.infoDictionary[@"CFBundleName"] ?: @"S.T.A.L.K.E.R."; 
         auto missing = ^NSArray<NSString*>*(NSString* folder) {
             NSMutableArray<NSString*>* result = [NSMutableArray array];
+            BOOL (^isUsableFile)(NSString*) = ^BOOL(NSString* path) {
+                NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
+                return [fm isReadableFileAtPath:path] &&
+                    [attrs[NSFileType] isEqualToString:NSFileTypeRegular] &&
+                    [attrs[NSFileSize] unsignedLongLongValue] > 0;
+            };
             for (NSString* name in requiredFiles)
             {
                 NSString* path = [folder stringByAppendingPathComponent:name];
                 if ([name isEqualToString:@"fsgame.ltx"] && ![fm isReadableFileAtPath:path] &&
                     [fm isReadableFileAtPath:bundledDescriptor])
                     path = bundledDescriptor;
-                NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
-                if (![fm isReadableFileAtPath:path] || ![attrs[NSFileType] isEqualToString:NSFileTypeRegular] ||
-                    [attrs[NSFileSize] unsignedLongLongValue] == 0)
+                if (!isUsableFile(path))
                     [result addObject:name];
             }
+            if (requireClearSkyPatch03)
+            {
+                BOOL foundPatch03 = NO;
+                NSString* patchFolder = [folder stringByAppendingPathComponent:@"patches"];
+                for (NSString* name in [fm contentsOfDirectoryAtPath:patchFolder error:nil])
+                {
+                    NSString* lower = name.lowercaseString;
+                    if ([lower hasPrefix:@"xpatch_03"] && [lower hasSuffix:@".db"] &&
+                        isUsableFile([patchFolder stringByAppendingPathComponent:name]))
+                    {
+                        foundPatch03 = YES;
+                        break;
+                    }
+                }
+                if (!foundPatch03)
+                    [result addObject:@"patches/xpatch_03*.db"];
+            }
+            // Localization is installed separately in some Steam/retail editions.
+            BOOL hasLocalization = NO;
+            NSString* localization = [folder stringByAppendingPathComponent:@"localization"];
+            for (NSString* relative in [fm enumeratorAtPath:localization])
+            {
+                if (![relative.pathExtension.lowercaseString isEqualToString:@"db"])
+                    continue;
+                if (isUsableFile([localization stringByAppendingPathComponent:relative]))
+                {
+                    hasLocalization = YES;
+                    break;
+                }
+            }
+            if (!hasLocalization)
+                [result addObject:@"localization/<language>/*.db"];
             return result;
         };
+
         NSString* game = nil;
         UIWindow* setupWindow = nil;
         UIWindow* previousWindow = UIApplication.sharedApplication.keyWindow;
@@ -843,7 +903,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                 [setupWindow makeKeyAndVisible];
             }
             NSString* message = [NSString stringWithFormat:
-                @"Скопируйте оригинальные ресурсы игры в Файлы → На iPhone → %@ → GameData. Затем вернитесь и нажмите Проверить.\n\nCopy your original game data into Files → On My iPhone → %@ → GameData, then tap Retry.\n\nMissing / отсутствуют:\n%@",
+                @"Скопируйте содержимое корневой папки оригинальной игры прямо в Файлы → На iPhone → %@ → GameData (не создавайте внутри ещё одну папку GameData). Затем вернитесь и нажмите Проверить.\n\nCopy the contents of the original game folder directly into Files → On My iPhone → %@ → GameData (do not add another nested GameData folder), then tap Retry.\n\nMissing / отсутствуют:\n%@",
                 appName, appName, [missing(external) componentsJoinedByString:@"\n"]];
             __block bool retry = false;
             UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Game data / Ресурсы игры"
