@@ -437,8 +437,8 @@ ENGINE_API void android_poll_console()
 // Самая горячая зона сейчас -- чтение всех зон sysfs, дорогое.
 static int android_soc_temp_read()
 {
-    // Читается из фонового потока, который живёт до конца процесса: список не уничтожается
-    // при выходе (статический деструктор под работающим потоком -- падение при закрытии).
+    // Кэш читается сначала потоком, вызвавшим android_soc_temp(), затем одним фоновым worker.
+    // android_shutdown_thermal_monitor() присоединяет worker до выгрузки xrEngine.
     static std::vector<std::string> zones;
     static bool listed = false;
 
@@ -485,8 +485,8 @@ static int android_soc_temp_read()
 // few dozen sysfs files, and some of the sensors behind them answer slowly.
 // Done on the primary thread every thirty frames it showed up in the CPU
 // profile as fstatat and close, and put a spike into every thirtieth frame.
-// A detached thread refreshing it once a second costs the frame nothing, and a
-// second is finer than the temperature ever changes.
+// A joinable worker refreshes it once a second without adding sysfs I/O to the frame;
+ // the engine explicitly stops and joins it during shutdown.
 ENGINE_API int android_soc_temp()
 {
     {
