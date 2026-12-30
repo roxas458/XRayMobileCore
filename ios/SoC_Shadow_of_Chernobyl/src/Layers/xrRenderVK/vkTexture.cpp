@@ -50,6 +50,8 @@ static gli::texture vk_load_dds_safe(const char* data, size_t size)
     return gli::load(data, size);
 }
 
+#include <chrono>
+#include <new>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -800,6 +802,9 @@ bool vk_texture_load_now(LPCSTR name)
 bool g_vk_tex_async = true;
 thread_local bool g_vk_tex_prepare_worker = false;
 
+#if defined(XR_PLATFORM_IOS)
+extern "C" unsigned xr_ios_memory_pressure_epoch();
+#endif
 namespace
 {
 struct pf_entry
@@ -825,6 +830,11 @@ struct pf_state
     u32 warm_inflight{};
     size_t ready_bytes{};
     bool started{};
+#if defined(XR_PLATFORM_IOS)
+    unsigned pressure_epoch{};
+    std::chrono::steady_clock::time_point pressure_until{};
+    unsigned active_preparations{};
+#endif
 };
 // Не разрушается при выходе: потоки живут до конца процесса.
 pf_state& pf()
@@ -848,7 +858,16 @@ void pf_worker()
         std::shared_ptr<pf_entry> e;
         {
             std::unique_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+            st.cv.wait(lock, [&] {
+                const bool pressure = std::chrono::steady_clock::now() < st.pressure_until;
+                return (!pressure || st.active_preparations == 0) &&
+                    (!st.queue.empty() || !st.queue_hi.empty() || !st.queue_lo.empty());
+            });
+            ++st.active_preparations;
+#else
             st.cv.wait(lock, [&] { return !st.queue.empty() || !st.queue_hi.empty() || !st.queue_lo.empty(); });
+#endif
             auto& q = !st.queue_hi.empty() ? st.queue_hi : (!st.queue.empty() ? st.queue : st.queue_lo);
             // Первой готовим ту, о которой кадр спрашивал последней: после поворота камеры видимое не ждёт за
             // текстурами, которые уже ушли из поля зрения (очередь шла строго по порядку заказа).
@@ -860,7 +879,20 @@ void pf_worker()
             q.erase(best);
         }
         const u64 t_start = CPU::QPC();
-        std::shared_ptr<vk_tex_prepared> result = vk_texture_prepare(e->name.c_str(), e->preview);
+        std::shared_ptr<vk_tex_prepared> result;
+#if defined(XR_PLATFORM_IOS)
+        try
+        {
+            result = vk_texture_prepare(e->name.c_str(), e->preview);
+        }
+        catch (const std::bad_alloc&)
+        {
+            // Publish failure through the normal completion path below.
+            Msg("! iOS texture preparation: allocation failed for %s", e->name.c_str());
+        }
+#else
+        result = vk_texture_prepare(e->name.c_str(), e->preview);
+#endif
         {
             // Сводка по предзагрузке (в журнал раз в 100 текстур): сколько готовится и сколько ждёт в очереди.
             static std::atomic<u32> jobs{ 0 }, prep_us{ 0 }, wait_us{ 0 }, prep_max{ 0 }, wait_max{ 0 };
@@ -876,6 +908,10 @@ void pf_worker()
                     wait_max.exchange(0) / 1000);
         }
         std::scoped_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+        --st.active_preparations;
+        st.cv.notify_all();
+#endif
         if (e->warm)
         {
             // Копия уже лежит в кэше (vk_texture_prepare): сама подготовленная текстура никому не нужна.
@@ -908,16 +944,48 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     pf_state& st = pf();
     std::scoped_lock lock(st.mtx);
     const std::string key = pf_key(name, preview);
-    if (st.map.count(key))
+#if defined(XR_PLATFORM_IOS)
+    const unsigned epoch = xr_ios_memory_pressure_epoch();
+    if (epoch != st.pressure_epoch)
+    {
+        st.pressure_epoch = epoch;
+        st.pressure_until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        const u32 now = Device.dwTimeContinual;
+        size_t released = 0;
+        for (auto it = st.map.begin(); it != st.map.end();)
+        {
+            const auto& e = it->second;
+            if (it->first != key && e->state != vk_prefetch_state::pending && now - e->touched > 2000)
+            {
+                released += e->bytes;
+                st.ready_bytes -= e->bytes;
+                it = st.map.erase(it);
+            }
+            else
+                ++it;
+        }
+        Msg("* iOS texture pressure recovery: released %.2f MiB of stale prepared data",
+            double(released) / (1024.0 * 1024.0));
+    }
+#endif
+    if (const auto it = st.map.find(key); it != st.map.end())
+    {
+        it->second->touched = Device.dwTimeContinual;
         return true;
+    }
     // Готовые, но не взятые (текстуру выгрузили или она больше не нужна) -- не копим.
+#if defined(XR_PLATFORM_IOS)
+    if (st.map.size() > 96 || st.ready_bytes > (96u << 20))
+#else
     if (st.map.size() > 96)
+#endif
     {
         const u32 now = Device.dwTimeContinual;
         for (auto it = st.map.begin(); it != st.map.end();)
         {
             const auto& e = it->second;
-            if (e->state != vk_prefetch_state::pending && now - e->stamp > 20000)
+            if (e->state != vk_prefetch_state::pending &&
+                now - e->stamp > 20000 && now - e->touched > 20000)
             {
                 st.ready_bytes -= e->bytes;
                 it = st.map.erase(it);
@@ -932,7 +1000,7 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
     {
         st.started = true;
         const u32 cores = std::max(1u, std::thread::hardware_concurrency());
-#if defined(XR_PLATFORM_IOS)
+        #if defined(XR_PLATFORM_IOS)
         const u32 workers = std::min(cores, 2u);
 #else
         const u32 workers = cores >= 8 ? 5 : (cores >= 6 ? 4 : 3);
@@ -960,6 +1028,10 @@ bool vk_texture_lite_warm(LPCSTR name)
     pf_state& st = pf();
     {
         std::scoped_lock lock(st.mtx);
+#if defined(XR_PLATFORM_IOS)
+        if (std::chrono::steady_clock::now() < st.pressure_until)
+            return false;
+#endif
         if (st.warm_inflight >= 2 || st.queue.size() > 8 || st.queue_hi.size() > 8)
             return false;
     }
@@ -969,12 +1041,24 @@ bool vk_texture_lite_warm(LPCSTR name)
         if (L.bytes >= kLiteCap || L.map.count(name) || !L.tried.insert(name).second)
             return true;
     }
-    std::scoped_lock lock(st.mtx);
+    std::unique_lock lock(st.mtx);
+    if (st.warm_inflight >= 2 || st.queue.size() > 8 || st.queue_hi.size() > 8 || st.map.count(std::string(name) + "|w")
+#if defined(XR_PLATFORM_IOS)
+        || std::chrono::steady_clock::now() < st.pressure_until
+#endif
+        )
+    {
+        lock.unlock();
+        lite_state& L = lite();
+        std::scoped_lock liteLock(L.mtx);
+        L.tried.erase(name);
+        return false;
+    }
     if (!st.started)
     {
         st.started = true;
         const u32 cores = std::max(1u, std::thread::hardware_concurrency());
-#if defined(XR_PLATFORM_IOS)
+        #if defined(XR_PLATFORM_IOS)
         const u32 workers = std::min(cores, 2u);
 #else
         const u32 workers = cores >= 8 ? 5 : (cores >= 6 ? 4 : 3);
@@ -1004,8 +1088,7 @@ vk_prefetch_state vk_texture_prefetch_state(LPCSTR name, bool preview)
     const auto it = st.map.find(pf_key(name, preview));
     if (it == st.map.end())
         return vk_prefetch_state::none;
-    if (it->second->state == vk_prefetch_state::pending)
-        it->second->touched = Device.dwTimeContinual;
+    it->second->touched = Device.dwTimeContinual;
     return it->second->state;
 }
 
