@@ -250,9 +250,12 @@ NSString* prepare_resource_root(NSString* data)
             if (rename(merged.fileSystemRepresentation, backup.fileSystemRepresentation) == 0)
                 [sources addObject:backup];
             else
+            {
+                const int preserveError = errno;
                 fatal_error_and_exit(@"Game resources / Ресурсы игры",
                     [NSString stringWithFormat:@"Не удалось сохранить существующую папку %@ (errno %d). Данные не удалены.\n\nCould not preserve existing folder %@ (errno %d). No user data was deleted.",
-                        merged, errno, merged, errno]);
+                        merged, preserveError, merged, preserveError]);
+            }
         }
 
         // Include previously preserved user directories on every launch.
@@ -319,6 +322,18 @@ NSString* prepare_resource_root(NSString* data)
                                 rel, linkError, copyError, rel, linkError, copyError]);
                 }
             }
+        }
+
+        // The general game-data linker above also links Data/gamedata here.
+        // Remove only that mount symlink before replacing it with the merged overlay.
+        struct stat existingMountStat{};
+        if (lstat(merged.fileSystemRepresentation, &existingMountStat) == 0 &&
+            S_ISLNK(existingMountStat.st_mode) && unlink(merged.fileSystemRepresentation) != 0)
+        {
+            const int unlinkError = errno;
+            fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
+                [NSString stringWithFormat:@"Не удалось обновить ссылку gamedata (errno %d).\n\nCould not replace the gamedata mount symlink (errno %d).",
+                    unlinkError, unlinkError]);
         }
 
         // Prefer a cheap directory symlink. If unavailable, move the staged

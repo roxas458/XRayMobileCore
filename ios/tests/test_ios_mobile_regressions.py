@@ -59,6 +59,8 @@ class IOSMobileRegressionTests(unittest.TestCase):
         self.assertIn("resourceLinkFailures", source)
         self.assertIn("fatal_error_and_exit", source)
         self.assertIn("PortData/gamedata is missing", source)
+        self.assertIn("S_ISLNK(existingMountStat.st_mode)", source)
+        self.assertIn("unlink(merged.fileSystemRepresentation)", source)
 
     def test_alpha_blending_never_overflows_bgra8(self):
         rng = random.Random(20261231)
