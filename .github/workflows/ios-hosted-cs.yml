@@ -20,9 +20,6 @@ jobs:
         working-directory: ios/CS_Clear_Sky
     env:
       IOS_MIN_VERSION: "15.0"
-      XRAY_IOS_ARCHIVE_PREFIX: ${{ runner.temp }}/xray-ios-deps/prefix
-      XRAY_ANDROID_DEPS_DIR: ${{ runner.temp }}/xray-ios-deps/android
-      IOS_MOLTENVK: ${{ runner.temp }}/xray-ios-deps/MoltenVK
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
@@ -30,6 +27,12 @@ jobs:
           brew install cmake ninja
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+      - name: Prepare dependency paths
+        run: |
+          set -euo pipefail
+          echo "XRAY_IOS_ARCHIVE_PREFIX=$RUNNER_TEMP/xray-ios-deps/prefix" >> "$GITHUB_ENV"
+          echo "XRAY_ANDROID_DEPS_DIR=$RUNNER_TEMP/xray-ios-deps/android" >> "$GITHUB_ENV"
+          echo "IOS_MOLTENVK=$RUNNER_TEMP/xray-ios-deps/MoltenVK" >> "$GITHUB_ENV"
       - name: Fetch iOS dependencies
         run: |
           set -euo pipefail
