@@ -24,6 +24,7 @@
 
 #include "xrCore/FS_impl.h"
 #include "xrCore/Threading/TaskManager.hpp"
+#include "xrCore/Threading/ThreadUtil.h"
 
 #include "XR_IOConsole.h"
 #include "xr_input.h"
@@ -74,7 +75,9 @@ class SeqParallelThread
     std::mutex m_lock;
     std::condition_variable m_cv;
     std::function<void()> m_job;
+    std::thread m_thread;
     bool m_has_job{ false };
+    bool m_stop{ false };
     std::atomic_bool m_done{ true };
     bool m_started{ false };
 
@@ -88,7 +91,9 @@ class SeqParallelThread
             std::function<void()> job;
             {
                 std::unique_lock<std::mutex> guard(m_lock);
-                m_cv.wait(guard, [this] { return m_has_job; });
+                m_cv.wait(guard, [this] { return m_has_job || m_stop; });
+                if (m_stop && !m_has_job)
+                    break;
                 job = std::move(m_job);
                 m_has_job = false;
             }
@@ -101,6 +106,9 @@ class SeqParallelThread
             job();
             m_done.store(true, std::memory_order_release);
         }
+
+        // Не оставляем в планировщике TLS-регистрацию уже остановленного потока.
+        TaskScheduler->UnregisterThisThreadAsWorker();
     }
 
     static s32 g_task_pin_big_seen()
@@ -114,8 +122,9 @@ public:
     {
         if (!m_started)
         {
+            m_stop = false;
+            m_thread = Threading::RunThread("Frame Parallel", [this] { loop(); });
             m_started = true;
-            Threading::SpawnThread("Frame Parallel", [this] { loop(); });
         }
         m_done.store(false, std::memory_order_release);
         {
@@ -137,8 +146,33 @@ public:
                 SDL_PumpEvents(); // как в TaskManager::Wait: иначе возможна взаимная блокировка
         }
     }
+
+    void stop()
+    {
+        if (!m_started)
+            return;
+
+        // Сначала заканчиваем последнюю последовательность, чтобы не потерять кадр
+        // и не освобождать планировщик, пока его вспомогательный поток ещё работает.
+        wait();
+        {
+            std::lock_guard<std::mutex> guard(m_lock);
+            m_stop = true;
+        }
+        m_cv.notify_one();
+        if (m_thread.joinable())
+            m_thread.join();
+
+        m_started = false;
+        m_stop = false;
+    }
 };
 static SeqParallelThread s_seq_parallel;
+
+void CRenderDevice::StopParallelFrameThread()
+{
+    s_seq_parallel.stop();
+}
 #endif
  // сон ограничителя FPS за прошлый кадр (для подсказок ADPF)
 #endif
@@ -974,6 +1008,9 @@ void CRenderDevice::Shutdown()
 {
     ZoneScoped;
     seqAppEnd.Process();
+#if defined(XR_PLATFORM_ANDROID)
+    StopParallelFrameThread();
+#endif
 }
 
 u32 app_inactive_time = 0;
