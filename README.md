@@ -65,3 +65,13 @@ Measure median and tail frame times (p95/p99), sustained FPS, CPU/GPU time, peak
 ## Цель проекта
 
 XRayMobileCore — фундаментальная модернизация существующего OpenXRay Mobile по аналогии с ModernCore, непосредственно на уровне исходников. Приоритеты: многопоточность, ARM64/NEON, современный мобильный рендеринг, GPU-driven rendering, стриминг ресурсов, оптимизация памяти, физики и A-Life, стабильный frametime и энергоэффективность. Не снижать качество графики ради показателей FPS. Все результаты подтверждать реальными измерениями. Разработка ведётся в ветке main. Первый этап — аудит и встроенный профилировщик, затем архитектурная переработка на основании измерений.
+
+
+## Manual Android ARM64 builds
+
+Android packaging is split into independent, manually triggered workflows. Both compile the shared native engine, but each packages and validates only its own game application:
+
+- [Clear Sky ARM64 debug APK](.github/workflows/android-arm64-clear-sky.yml)
+- [Shadow of Chernobyl ARM64 debug APK](.github/workflows/android-arm64-shadow-of-chernobyl.yml)
+
+These workflows run only on `workflow_dispatch`; pushes and pull requests do not start Android builds automatically.
