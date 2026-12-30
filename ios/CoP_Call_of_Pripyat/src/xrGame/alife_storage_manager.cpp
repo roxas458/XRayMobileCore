@@ -36,6 +36,7 @@ CALifeStorageManager::~CALifeStorageManager() { alife_finish_pending_save(); }
 #include <thread>
 #include <atomic>
 #include <vector>
+#include <new>
 #include <memory>
 
 namespace
@@ -405,8 +406,10 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
     // проверяем сразу и при неудаче читаем ещё раз, с паузой: в журнал -- сколько байт пришло.
     xr_vector<u8> save_bytes;
     {
-        // Путь -- тот же, что открыл бы FS.r_open (имена сохранений в cp1251, регистр, подмена модов): свой путь
-        // из file_name с русским именем не открывался, и загрузка «тест» падала (19.10, патч _m).
+        // Ограничиваем размер ДО выделения памяти: повреждённый файл не должен заставлять resize()
+        // запрашивать произвольный объём RAM. Лимит относится к сжатому файлу отдельно от лимита распаковки.
+        constexpr u64 MAX_SAVE_FILE_BYTES = 512ull * 1024ull * 1024ull;
+        constexpr size_t SAVE_HEADER_BYTES = 3 * sizeof(u32);
         string_path path{};
         const bool have_path = FS.open_path(file_name, path);
         for (int attempt = 1; attempt <= 3; ++attempt)
@@ -416,25 +419,55 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
             if (fd >= 0)
             {
                 struct stat st{};
-                if (fstat(fd, &st) == 0 && st.st_size > 0)
+                if (fstat(fd, &st) == 0 && st.st_size >= static_cast<decltype(st.st_size)>(SAVE_HEADER_BYTES) &&
+                    static_cast<u64>(st.st_size) <= MAX_SAVE_FILE_BYTES)
                 {
-                    save_bytes.resize(size_t(st.st_size));
+                    try
+                    {
+                        save_bytes.resize(static_cast<size_t>(st.st_size));
+                    }
+                    catch (const std::bad_alloc&)
+                    {
+                        Msg("! Недостаточно памяти для чтения сохранения: [%s]", file_name);
+                        ::close(fd);
+                        break;
+                    }
                     size_t got = 0;
                     while (got < save_bytes.size())
                     {
                         const ssize_t r = ::read(fd, save_bytes.data() + got, save_bytes.size() - got);
+                        if (r < 0 && errno == EINTR)
+                            continue;
                         if (r <= 0)
                             break;
-                        got += size_t(r);
+                        got += static_cast<size_t>(r);
                     }
                     save_bytes.resize(got);
                 }
+                else
+                    Msg("! Некорректный размер файла сохранения: %lld байт [%s]",
+                        static_cast<long long>(st.st_size), file_name);
                 ::close(fd);
             }
             else if (IReader* r = FS.r_open(file_name))
             {
-                // Не открылось напрямую -- как прежде, через файловую систему движка.
-                save_bytes.assign((const u8*)r->pointer(), (const u8*)r->pointer() + r->length());
+                // Резервный путь через ФС движка также проверяет размер до копирования.
+                const size_t size = r->length();
+                if (size >= SAVE_HEADER_BYTES && size <= MAX_SAVE_FILE_BYTES)
+                {
+                    try
+                    {
+                        save_bytes.assign((const u8*)r->pointer(), (const u8*)r->pointer() + size);
+                    }
+                    catch (const std::bad_alloc&)
+                    {
+                        Msg("! Недостаточно памяти для чтения сохранения: [%s]", file_name);
+                        FS.r_close(r);
+                        break;
+                    }
+                }
+                else
+                    Msg("! Некорректный размер файла сохранения: %u байт [%s]", r->length(), file_name);
                 FS.r_close(r);
             }
             if (!save_bytes.empty())
@@ -492,8 +525,8 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
     if (payload_ok)
     {
         source_data = xr_malloc(source_count);
-        payload_ok = rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32)) ==
-            source_count;
+        payload_ok = source_data &&
+            rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32)) == source_count;
     }
     FS.r_close(stream);
     if (!payload_ok)
