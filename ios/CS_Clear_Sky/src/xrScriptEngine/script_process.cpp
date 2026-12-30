@@ -11,6 +11,9 @@
 #include "script_process.hpp"
 #include "script_thread.hpp"
 #include "Common/object_broker.h"
+#if defined(XR_PLATFORM_IOS)
+#include <chrono>
+#endif
 
 string4096 g_ca_stdout; // XXX: allocate dynamically for each CScriptEngine instance
 
@@ -56,6 +59,20 @@ void CScriptProcess::update()
     m_scripts_to_run.clear();
     return;
 #else
+#if defined(XR_PLATFORM_IOS)
+    // Report slow scheduler updates, including script startup, without timing every Lua instruction.
+    struct UpdateTimer
+    {
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        ~UpdateTimer()
+        {
+            const double ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+            if (ms >= 20.0)
+                Msg("* iOS Lua scheduler: slow update %.2f ms", ms);
+        }
+    } updateTimer;
+#endif
     run_scripts();
     if (m_scripts.empty())
         return;
@@ -74,6 +91,7 @@ void CScriptProcess::update()
         scriptEngine->script_log(LuaMessageType::Info, "%s", g_ca_stdout);
         fflush(stderr);
     }
+// Keep the original automatic collector in release builds until device validation.
 #if defined(DEBUG)
     try
     {
