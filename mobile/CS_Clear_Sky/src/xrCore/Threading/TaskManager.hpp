@@ -60,6 +60,8 @@ public:
     // -- но TaskManager при остановке его не ждёт.
     void RegisterThisThreadAsAuxWorker();
     void UnregisterThisThreadAsWorker();
+    // Pair with RegisterThisThreadAsAuxWorker so shutdown accounting stays exact.
+    void UnregisterThisThreadAsAuxWorker();
 
 public:
     // Create a task, but don't run it yet
