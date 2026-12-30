@@ -170,7 +170,6 @@ def validate_game_data(game, root):
         ]
     else:
         required = ['fsgame.ltx']
-        required.extend('gamedata.db%d' % i for i in range(10))
         required.extend('gamedata.db' + suffix for suffix in ('a', 'b', 'c', 'd'))
 
     missing = []
@@ -178,6 +177,15 @@ def validate_game_data(game, root):
         path = os.path.join(root, *relative.split('/'))
         if not os.path.isfile(path) or os.path.getsize(path) == 0:
             missing.append(relative)
+
+    if game == 'soc':
+        numbered = [
+            os.path.join(root, 'gamedata.db%d' % index)
+            for index in range(10)
+        ]
+        present = sum(os.path.isfile(path) and os.path.getsize(path) > 0 for path in numbered)
+        if present < 9:
+            missing.append('gamedata.db0-db9 (at least 9 numbered archives; found %d)' % present)
 
     if game == 'cs':
         patches = os.path.join(root, 'patches')

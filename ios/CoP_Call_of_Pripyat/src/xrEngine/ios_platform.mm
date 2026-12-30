@@ -814,6 +814,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         NSArray<NSString*>* requiredFiles = nil;
         BOOL requireClearSkyPatch03 = NO;
         BOOL requireLocalization = ![bundleID isEqualToString:@"app.stalker.shadowofchernobyl"];
+        BOOL requireSocArchiveSet = NO;
         if ([bundleID isEqualToString:@"app.stalker.callofpripyat"])
         {
             // Call of Pripyat 1.6.02.
@@ -835,11 +836,10 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         {
             // Shadow of Chernobyl 1.0006.
             NSMutableArray<NSString*>* socFiles = [NSMutableArray arrayWithObject:@"fsgame.ltx"];
-            for (int i = 0; i <= 9; ++i)
-                [socFiles addObject:[NSString stringWithFormat:@"gamedata.db%d", i]];
             for (NSString* suffix in @[@"a", @"b", @"c", @"d"])
                 [socFiles addObject:[@"gamedata.db" stringByAppendingString:suffix]];
             requiredFiles = socFiles;
+            requireSocArchiveSet = YES;
         }
         NSString* bundledDescriptor = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"PortData/fsgame.ltx"];
         auto missing = ^NSArray<NSString*>*(NSString* folder) {
@@ -858,6 +858,21 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                     path = bundledDescriptor;
                 if (!isUsableFile(path))
                     [result addObject:name];
+            }
+            if (requireSocArchiveSet)
+            {
+                // Some retail 1.0006 distributions number the nine base archives
+                // db1-db9; others also include db0. Accept either layout.
+                NSUInteger numberedArchives = 0;
+                for (int i = 0; i <= 9; ++i)
+                {
+                    NSString* name = [NSString stringWithFormat:@"gamedata.db%d", i];
+                    if (isUsableFile([folder stringByAppendingPathComponent:name]))
+                        ++numberedArchives;
+                }
+                if (numberedArchives < 9)
+                    [result addObject:[NSString stringWithFormat:@"gamedata.db0–db9 (at least 9 archives; found %lu)",
+                        (unsigned long)numberedArchives]];
             }
             if (requireClearSkyPatch03)
             {

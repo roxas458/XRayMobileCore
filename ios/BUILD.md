@@ -44,7 +44,7 @@ iOS-архив (`stalker_mobile_ios_sources_2026-12-09.zip`): те же три �
 <DATA>/
   fsgame.ltx
   gamedata/                         <- loose-файлы и моды поверх архивов
-  gamedata.db0 ... gamedata.db9     <- Тень Чернобыля 1.0006
+  gamedata.db1 ... gamedata.db9     <- Тень Чернобыля 1.0006 (some editions also have db0)
   gamedata.dba ... gamedata.dbd
   resources/                        <- Чистое Небо / Зов Припяти
   levels/
@@ -203,7 +203,7 @@ python3 ios/package_ipa.py <soc|cs|cop> bin/arm64/Release/StalkerMobile <DATA> o
 
 - **Зов Припяти 1.6.02:** оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/configs.db`, `resources/resources.db0`–`resources.db4`, `levels/levels.db0`–`levels.db1` и `patches/xpatch_02.db`.
 - **Чистое Небо 1.5.10:** оставьте `resources/`, `levels/`, `patches/` и `localization/` на своих местах. Нужны `resources/resources.db0`–`resources.db2`, `levels/levels.db0`–`levels.db2`, патчи 04/05/07/08/10 и один архив `xpatch_03*.db` (в Steam он называется `xpatch_03_steam.db`).
-- **Тень Чернобыля 1.0006:** положите `gamedata.db0`–`gamedata.db9` и `gamedata.dba`–`gamedata.dbd` непосредственно в корень `GameData`; отдельный каталог локализации не требуется.
+- **Тень Чернобыля 1.0006:** положите не менее девяти нумерованных архивов из `gamedata.db0`–`gamedata.db9` (в типичной 1.0006 это `db1`–`db9`) и `gamedata.dba`–`gamedata.dbd` непосредственно в корень `GameData`; отдельный каталог локализации не требуется.
 
 `GameData/gamedata/` предназначен только для loose-файлов, модов и переопределений. Не перемещайте туда архивы `.db`: у CoP и CS они должны остаться в `resources/`, `levels/`, `patches/`, а у SoC — в корне `GameData`.
 
