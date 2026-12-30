@@ -25,7 +25,8 @@ class IOSMobileRegressionTests(unittest.TestCase):
         start = source.index("NSString* ping_game()")
         end = source.index("NSString* ping_install_id()", start)
         resolver = source[start:end]
-        self.assertLess(resolver.index("NSString* args ="), resolver.index("NSString* b ="))
+        self.assertLess(resolver.index("NSString* args ="), resolver.index('objectForInfoDictionaryKey:@"CFBundleDisplayName"'))
+        self.assertLess(resolver.index('objectForInfoDictionaryKey:@"CFBundleDisplayName"'), resolver.index("NSString* b ="))
         self.assertIn(f'if ([tok isEqualToString:@"-{GAME}"])', resolver)
 
     def test_unknown_game_build_is_rejected(self):
@@ -39,7 +40,8 @@ class IOSMobileRegressionTests(unittest.TestCase):
         start = source.index("NSString* game_key()")
         end = source.index("NSString* device_model()", start)
         resolver = source[start:end]
-        self.assertLess(resolver.index("NSString* args ="), resolver.index("NSString* b ="))
+        self.assertLess(resolver.index("NSString* args ="), resolver.index('objectForInfoDictionaryKey:@"CFBundleDisplayName"'))
+        self.assertLess(resolver.index('objectForInfoDictionaryKey:@"CFBundleDisplayName"'), resolver.index("NSString* b ="))
         self.assertIn('return @"unknown";', resolver)
 
     def test_workflow_uses_compatibility_sdk_marker(self):

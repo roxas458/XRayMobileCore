@@ -630,7 +630,17 @@ NSString* ping_game()
             return @"cop";
     }
 
-    // Compatibility fallback for packages created before ios_args.txt was embedded.
+    // Display name is also packaged with the game and is not tied to signing.
+    NSString* name = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: @"";
+    NSString* lowerName = name.lowercaseString;
+    if ([lowerName containsString:@"clear sky"])
+        return @"cs";
+    if ([lowerName containsString:@"call of pripyat"])
+        return @"cop";
+    if ([lowerName containsString:@"shadow of chernobyl"])
+        return @"soc";
+
+    // Last-resort compatibility fallback for old packages.
     NSString* b = NSBundle.mainBundle.bundleIdentifier ?: @"";
     if ([b containsString:@"clearsky"])
         return @"cs";

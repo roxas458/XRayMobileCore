@@ -34,7 +34,7 @@ NSString* info_value(NSString* key, NSString* fallback)
 
 NSString* game_key()
 {
-    // The embedded game argument is independent of Bundle ID changes during re-signing.
+    // Prefer the immutable per-game argument, then the packaged display name.
     NSString* args = [NSString stringWithContentsOfFile:[[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Data"]
                                                             stringByAppendingPathComponent:@"ios_args.txt"]
                                                encoding:NSUTF8StringEncoding error:nil];
@@ -48,14 +48,6 @@ NSString* game_key()
             return @"soc";
     }
 
-    NSString* b = NSBundle.mainBundle.bundleIdentifier ?: @"";
-    if ([b containsString:@"clearsky"])
-        return @"cs";
-    if ([b containsString:@"callofpripyat"])
-        return @"cop";
-    if ([b containsString:@"shadowofchernobyl"])
-        return @"soc";
-
     NSString* name = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: @"";
     NSString* lowerName = name.lowercaseString;
     if ([lowerName containsString:@"clear sky"])
@@ -63,6 +55,14 @@ NSString* game_key()
     if ([lowerName containsString:@"call of pripyat"])
         return @"cop";
     if ([lowerName containsString:@"shadow of chernobyl"])
+        return @"soc";
+
+    NSString* b = NSBundle.mainBundle.bundleIdentifier ?: @"";
+    if ([b containsString:@"clearsky"])
+        return @"cs";
+    if ([b containsString:@"callofpripyat"])
+        return @"cop";
+    if ([b containsString:@"shadowofchernobyl"])
         return @"soc";
     return @"unknown";
 }
