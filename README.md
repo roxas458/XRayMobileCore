@@ -28,7 +28,7 @@ XRayMobileCore is a source-level modernization project inspired by [ModernCore](
 
 ## 0.1.0 — Engine Audit & Performance Profiling
 
-Status: planned; implementation and device validation are not yet verified.
+Status: in progress. Partial source-level profiling and instrumentation exist in the Android Call of Pripyat tree. Their integration, build and on-device behavior have not been validated on current Android hardware. Equivalent `MobilePerformanceProfiler` integration is not confirmed in Clear Sky or Shadow of Chernobyl. No performance gains are claimed.
 
 - [ ] Inventory source tree, build system, dependencies, licenses and supported Android ABIs.
 - [ ] Trace engine startup, main loop, simulation, rendering, resource loading and Android/JNI lifecycle.
