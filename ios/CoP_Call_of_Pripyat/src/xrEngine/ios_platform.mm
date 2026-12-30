@@ -30,10 +30,32 @@
 #include <cstring>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 
 namespace
 {
 std::atomic<bool> g_audio_interrupted{ false };
+
+void setup_memory_diagnostics()
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+            object:nil queue:nil usingBlock:^(NSNotification*) {
+                task_vm_info_data_t info{};
+                mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+                const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
+                    reinterpret_cast<task_info_t>(&info), &count);
+                const double available = double(os_proc_available_memory()) / (1024.0 * 1024.0);
+                if (result == KERN_SUCCESS)
+                    NSLog(@"[XRayMobileCore] iOS memory warning: footprint %.1f MiB, available %.1f MiB",
+                        double(info.phys_footprint) / (1024.0 * 1024.0), available);
+                else
+                    NSLog(@"[XRayMobileCore] iOS memory warning: footprint unavailable, available %.1f MiB", available);
+            }];
+    });
+}
 
 std::mutex g_ime_lock;
 std::string g_ime_pending;
@@ -799,6 +821,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
 {
     @autoreleasepool
     {
+        setup_memory_diagnostics();
         NSFileManager* fm = NSFileManager.defaultManager;
         NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
         NSString* external = [documents stringByAppendingPathComponent:@"GameData"];
