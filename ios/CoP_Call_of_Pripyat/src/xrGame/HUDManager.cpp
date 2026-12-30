@@ -538,6 +538,19 @@ static void TouchStyleTexture(pstr out, size_t size, pcstr part, pcstr legacy)
         const bool gray = g_touch_button_color_on && (xr_strcmp(part, "btn_normal") == 0 || xr_strcmp(part, "stick_ring") == 0 || xr_strcmp(part, "wheel") == 0);
         xr_sprintf(out, size, "ui" DELIMITER "touch_styles" DELIMITER "%s" DELIMITER "%s%s", g_touch_button_style, part,
             gray ? "_gray" : "");
+#if defined(XR_PLATFORM_IOS) || defined(__APPLE__)
+        // The engine-only IPA supplies a complete standard style. A saved
+        // custom style may refer to a pack that is not installed on this phone.
+        // Look up the fallback only at shader creation; never in the draw loop.
+        string_path resolved;
+        if (!FS.exist(resolved, "$game_textures$", out, ".dds"))
+        {
+            xr_sprintf(out, size, "ui" DELIMITER "touch_styles" DELIMITER "standard" DELIMITER "%s%s",
+                part, gray ? "_gray" : "");
+            if (!FS.exist(resolved, "$game_textures$", out, ".dds"))
+                xr_sprintf(out, size, "ui" DELIMITER "%s", legacy);
+        }
+#endif
     }
     else
         xr_sprintf(out, size, "ui" DELIMITER "%s", legacy);

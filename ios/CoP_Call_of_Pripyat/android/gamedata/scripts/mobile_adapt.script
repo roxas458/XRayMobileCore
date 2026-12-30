@@ -362,21 +362,71 @@ end
 local joke_story = { intro_joke = true, joke = true, reac_laugh = true, reac_joke = true }
 local last_joke_ok = nil
 local xr_sound_ns = nil
--- Сохранение с ПК (розничная игра): темы звуков (sound_theme.theme) читаются в порядке pairs(), а он у LuaJIT
--- порта и у Lua розничной игры разный. Длина записи у тем разная (у групповых -- ещё байт), и чтение уезжало:
--- «INCORRECT LOAD [_sound_actor_save]». Сначала пробуем прочесть как есть (свои сохранения -- без изменений);
--- не сошлось -- записи тем разбираются сами по себе (строка номера фразы и, у групповой, байт 0/1), номера фраз
--- сбрасываются (только очерёдность фраз), остальное -- как в игре.
-local function sound_actor_load_fallback(ns, thread)
-	local themes = sound_theme ~= nil and sound_theme.theme or nil
+-- The stock xr_sound format stores variable-length records in pairs(theme)
+-- order, with no theme keys. LuaJIT hash order is not a serialization format.
+-- Use a stable order just for the stock theme table on both save and load.
+-- Looped sounds have empty save/load methods: they consume no record.
+local function sound_theme_keys(themes)
+	local keys = {}
+	for key, value in pairs(themes) do
+		if type(key) ~= "string" or (type(value) ~= "table" and type(value) ~= "userdata") or
+			(value.class_id ~= "npc_sound" and value.class_id ~= "actor_sound" and
+			value.class_id ~= "object_sound" and value.class_id ~= "looped_sound") then
+			return nil -- custom schema: retain the mod's original implementation
+		end
+		keys[#keys + 1] = key
+	end
+	table.sort(keys)
+	return keys
+end
+
+local function with_sound_order(fn, thread, themes, keys)
+	local env = getfenv(fn)
+	local previous = rawget(env, "pairs")
+	local original = env.pairs or pairs
+	rawset(env, "pairs", function(t)
+		if t ~= themes then
+			return original(t)
+		end
+		local i = 0
+		return function()
+			i = i + 1
+			local key = keys[i]
+			if key ~= nil then
+				return key, t[key]
+			end
+		end, t, nil
+	end)
+	-- Save/load are synchronous; always restore the original environment,
+	-- including on a Lua error. Other tables retain their original iterator.
+	local ok, result = pcall(fn, thread)
+	rawset(env, "pairs", previous)
+	if not ok then
+		error(result, 0)
+	end
+	return result
+end
+
+local function sound_actor_load_fallback(ns, thread, themes, keys)
 	local start = thread:r_tell()
-	-- Пробные разборы не должны читать за концом данных: это не ошибка Lua, а вылет.
 	local function need(bytes)
 		if thread:r_elapsed() < bytes then
-			error("short")
+			error("short sound block")
 		end
 	end
-	local function rest(read_only)
+	local function read_id()
+		local value = thread:r_stringZ()
+		if value ~= "nil" and not string.match(value, "^%-?%d+$") then
+			error("invalid sound phrase id")
+		end
+	end
+	local function read_group()
+		need(1)
+		if thread:r_u8() > 1 then
+			error("invalid group flag")
+		end
+	end
+	local function rest()
 		local tbl, looped = {}, {}
 		need(2)
 		local n = thread:r_u16()
@@ -384,6 +434,7 @@ local function sound_actor_load_fallback(ns, thread)
 		for i = 1, n do
 			local id = thread:r_u16()
 			local theme = thread:r_stringZ()
+			if themes[theme] == nil then error("unknown sound theme") end
 			tbl[id] = themes[theme]
 		end
 		need(2)
@@ -397,97 +448,108 @@ local function sound_actor_load_fallback(ns, thread)
 			need(m)
 			for j = 1, m do
 				local snd = thread:r_stringZ()
+				if themes[snd] == nil then error("unknown looped theme") end
 				looped[id][snd] = themes[snd]
 			end
 		end
-		return tbl, looped
-	end
-	local ok = pcall(function()
-		for _, v in pairs(themes) do
-			thread:r_stringZ()
-			if v.group_snd then
-				thread:r_u8()
-			end
-		end
-		rest(true)
 		local c = thread:r_tell() - start
 		need(2)
-		if thread:r_u16() ~= c then
-			error("mismatch")
+		if thread:r_u16() ~= c then error("sound block marker mismatch") end
+		return tbl, looped
+	end
+	local records, groups = 0, 0
+	for _, key in ipairs(keys) do
+		local v = themes[key]
+		if v.class_id ~= "looped_sound" then
+			records = records + 1
+			if v.group_snd then groups = groups + 1 end
 		end
+	end
+
+	-- Read-only preflight for new canonical saves. No game state is changed.
+	local ok = pcall(function()
+		for _, key in ipairs(keys) do
+			local v = themes[key]
+			if v.class_id ~= "looped_sound" then
+				read_id()
+				if v.group_snd then read_group() end
+			end
+		end
+		rest()
 	end)
 	thread:r_seek(start)
 	if ok then
-		return false
+		return false -- let the original reader handle every field
 	end
-	local count = 0
-	for _, v in pairs(themes) do
-		count = count + 1
-		v.played_id = nil
-		if v.group_snd then
-			v.can_play_group_sound = true
-		end
-	end
-	-- Число тем в сохранении может отличаться от нынешнего (другие настройки звуков): берём то, при котором
-	-- сходится разметка конца блока, начиная с нынешнего.
-	-- За последней записью идёт число записей таблицы звуков (u16): его первый байт 0/1 неотличим от байта
-	-- групповой темы, поэтому последнюю пробуем и так, и так.
-	local function entries(k, last_bool)
-		for i = 1, k do
-			thread:r_stringZ()
-			local p = thread:r_tell()
-			if thread:r_elapsed() > 0 and (i < k or last_bool) then
+
+	-- Older saves may use a different hash iteration order. Recover only the
+	-- same known schema and record/group counts, with a matching end marker.
+	-- Never guess a different theme count or commit partial state.
+	local function legacy(last_group)
+		local seen = 0
+		for i = 1, records do
+			read_id()
+			local pos = thread:r_tell()
+			if i < records or last_group then
+				need(1)
 				local byte = thread:r_u8()
-				if byte > 1 then
-					thread:r_seek(p)
+				if byte <= 1 then
+					seen = seen + 1
+				else
+					thread:r_seek(pos)
 				end
+				if i == records and byte > 1 then error("missing group flag") end
 			end
 		end
+		if seen ~= groups then error("sound group count mismatch") end
+		return rest()
 	end
-	local found, found_last = nil, nil
-	for d = 0, 64 do
-		for _, k in ipairs(d == 0 and { count } or { count - d, count + d }) do
-			for _, last_bool in ipairs({ false, true }) do
-			if found == nil and k >= 0 then
-				thread:r_seek(start)
-				local good = pcall(function()
-					entries(k, last_bool)
-					rest(true)
-					local c = thread:r_tell() - start
-					need(2)
-					if thread:r_u16() ~= c then
-						error("mismatch")
-					end
-				end)
-				if good then
-					found, found_last = k, last_bool
-				end
+	local recovered, saved_tbl, saved_looped, saved_end = 0, nil, nil, nil
+	for _, last_group in ipairs({false, true}) do
+		if records > 0 or not last_group then
+			thread:r_seek(start)
+			local good, tbl, looped = pcall(legacy, last_group)
+			if good then
+				recovered = recovered + 1
+				saved_tbl, saved_looped, saved_end = tbl, looped, thread:r_tell()
 			end
-			end
-		end
-		if found ~= nil then
-			break
 		end
 	end
 	thread:r_seek(start)
-	if found == nil then
-		log1("! xr_sound: блок звуков сохранения не разобран -- звуки начнутся с чистого листа")
-		return false
+	if recovered ~= 1 then
+		log1("! xr_sound: incompatible or ambiguous sound save block at " .. tostring(start))
+		error("xr_sound: incompatible sound save data", 0)
 	end
-	entries(found, found_last)
-	ns.sound_table, ns.looped_sound = rest(false)
-	thread:r_u16()
-	log1(string.format("! xr_sound: темы звуков сохранения разобраны по разметке (записей %d, тем сейчас %d)", found, count))
+	-- Restore the validated maps; phrase order alone is reset for legacy saves.
+	thread:r_seek(saved_end)
+	for _, key in ipairs(keys) do
+		local v = themes[key]
+		if v.class_id ~= "looped_sound" then
+			v.played_id = nil
+			if v.group_snd then v.can_play_group_sound = true end
+		end
+	end
+	ns.sound_table, ns.looped_sound = saved_tbl, saved_looped
+	log1("! xr_sound: recovered legacy sound save (stable order will be used next time)")
 	return true
 end
 
 function xr_sound(ns)
 	xr_sound_ns = ns
-	local base_actor_load = ns.actor_load
-	if base_actor_load ~= nil and sound_theme ~= nil then
+	local base_actor_save, base_actor_load = ns.actor_save, ns.actor_load
+	if base_actor_save ~= nil and base_actor_load ~= nil and sound_theme ~= nil then
+		ns.actor_save = function(thread)
+			local themes = sound_theme.theme
+			local keys = themes and sound_theme_keys(themes)
+			if keys == nil then return base_actor_save(thread) end
+			return with_sound_order(base_actor_save, thread, themes, keys)
+		end
 		ns.actor_load = function(thread)
-			if not sound_actor_load_fallback(ns, thread) then
-				return base_actor_load(thread)
+			local themes = sound_theme.theme
+			local keys = themes and sound_theme_keys(themes)
+			if keys == nil then return base_actor_load(thread) end
+			if not sound_actor_load_fallback(ns, thread, themes, keys) then
+				return with_sound_order(base_actor_load, thread, themes, keys)
 			end
 		end
 	end

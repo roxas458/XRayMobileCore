@@ -199,69 +199,8 @@ def main():
         if a.no_data and a.game == 'cop':
             overlay = dict(port_files)
             overlay.update(walk_data(os.path.join(HERE, '..', 'android', 'gamedata')))
-            # The public tree lacks part of the original mobile icon pack.
-            # Generate original, uncompressed RGBA DDS fallback assets only for missing files.
-            import re
-            hud = os.path.join(HERE, '..', 'src', 'xrGame', 'HUDManager.cpp')
-            with open(hud, encoding='utf-8') as f:
-                names = set(re.findall(r'"(ui_touch_(?:ic_|ammo_|gr_|btn_)[a-z0-9_]+)"', f.read()))
-            names.update(('ui_touch_stick', 'ui_touch_joystick_ring', 'ui_touch_stick_zone'))
-            import struct
-            glyphs = {'jump':'J','crouch':'C','inventory':'I','aim':'A','wheel':'W','sprint':'S','reload':'R','use':'E','attack':'F','pda':'P','torch':'L','quicksave':'Q','pause':'II'}
-            patterns = {'A':['01110','10001','11111','10001','10001'],'C':['01111','10000','10000','10000','01111'],'E':['11111','10000','11110','10000','11111'],'F':['11111','10000','11110','10000','10000'],'I':['111','010','010','010','111'],'J':['00111','00010','00010','10010','01100'],'L':['10000','10000','10000','10000','11111'],'P':['11110','10001','11110','10000','10000'],'Q':['01110','10001','10101','10010','01101'],'R':['11110','10001','11110','10010','10001'],'S':['01111','10000','01110','00001','11110'],'W':['10001','10001','10101','10101','01010']}
-            for name in sorted(names):
-                rel = 'textures/ui/' + name + '.dds'
-                if rel in overlay:
-                    continue
-                side = 64
-                pixels = bytearray(side * side * 4)
-                base = 'btn_' in name or 'stick' in name or 'ring' in name
-                glyph = glyphs.get(name.removeprefix('ui_touch_ic_'), name.split('_')[-1][:1].upper())
-                pattern = patterns.get(glyph, ['00100','00100','11111','00100','00100'])
-                for y in range(side):
-                    for x in range(side):
-                        d = ((x-31.5)**2+(y-31.5)**2)**0.5
-                        alpha = (150 if d < 28 else 0) if base else 0
-                        rgb = (35, 40, 45) if base else (240, 240, 240)
-                        if base and 26 < d < 30:
-                            alpha = 220
-                            rgb = (180, 190, 195)
-                        if not base and 12 <= y < 52 and 12 <= x < 52:
-                            row = pattern[(y-12)//8]
-                            col = (x-12)//8
-                            if col < len(row) and row[col] == '1':
-                                alpha = 255
-                        off = (y*side+x)*4
-                        pixels[off:off+4] = bytes((*rgb, alpha))
-                header = struct.pack('<31I',124,0x100f,side,side,side*4,0,0,*([0]*11),32,0x41,0,32,0xff,0xff00,0xff0000,0xff000000,0x1000,0,0,0,0)
-                path = os.path.join(tmp, name + '.dds')
-                with open(path, 'wb') as f:
-                    f.write(b'DDS ' + header + pixels)
-                overlay[rel] = path
-            # The default style resolves these paths instead of legacy names.
-            for part, legacy in {
-                'btn_normal': 'ui_touch_btn_normal',
-                'btn_pressed': 'ui_touch_btn_pressed',
-                'btn_active': 'ui_touch_btn_active',
-                'stick_ring': 'ui_touch_joystick_ring',
-                'btn_normal_gray': 'ui_touch_btn_normal',
-                'stick_ring_gray': 'ui_touch_joystick_ring',
-            }.items():
-                rel = 'textures/ui/touch_styles/standard/' + part + '.dds'
-                overlay.setdefault(rel, overlay['textures/ui/' + legacy + '.dds'])
-            # Validate generated DDS headers and alpha before writing the IPA.
-            for rel, src in overlay.items():
-                if os.path.dirname(src) != tmp or not rel.endswith('.dds'):
-                    continue
-                with open(src, 'rb') as f:
-                    raw = f.read()
-                if len(raw) != 128 + 64 * 64 * 4 or raw[:4] != b'DDS ':
-                    raise RuntimeError('Invalid generated DDS: ' + rel)
-                if struct.unpack_from('<I', raw, 104)[0] != 0xff000000:
-                    raise RuntimeError('Missing DDS alpha mask: ' + rel)
-                alpha = raw[131::4]
-                if min(alpha) != 0 or max(alpha) == 0:
-                    raise RuntimeError('Invalid DDS alpha pixels: ' + rel)
+            from touch_assets import complete_touch_assets
+            complete_touch_assets(overlay, os.path.join(HERE, '..', 'src', 'xrGame', 'HUDManager.cpp'), tmp)
             port_files = sorted(overlay.items())
             for required_file in ('configs/touch_layout_default.ltx', 'scripts/mobile_adapt.script'):
                 if required_file not in overlay:
