@@ -74,4 +74,6 @@ Android packaging is split into independent, manually triggered workflows. Both 
 - [Clear Sky ARM64 debug APK](.github/workflows/android-arm64-clear-sky.yml)
 - [Shadow of Chernobyl ARM64 debug APK](.github/workflows/android-arm64-shadow-of-chernobyl.yml)
 
+The current Shadow of Chernobyl workflow intentionally builds from `mobile/CS_Clear_Sky`: the maintained SoC Android module (`android/app-soc`) and its `res/fsgame_soc.ltx` packaging configuration live in that shared engine tree. The separate `mobile/SoC_Shadow_of_Chernobyl` directory is an older source snapshot and is not the input used by that workflow.
+
 These workflows run only on `workflow_dispatch`; pushes and pull requests do not start Android builds automatically.
