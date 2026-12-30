@@ -306,6 +306,29 @@ static bool vk_astc_encode_all(const Tex& texture, size_t skip, u8 kind, bool sr
     if (!kind || kind == 4 || kind == 5 || vk_bc_decoded_bpp(kind) != 4)
         return false;
     levels.clear();
+    // Bound optional ASTC conversion scratch and retained output before allocating.
+    // Oversized textures retain the existing non-ASTC fallback.
+    constexpr size_t budget = size_t(96) << 20;
+    size_t scratch = 0, retained = 0;
+    for (size_t level = skip; level < texture.levels(); ++level)
+    {
+        const auto le = texture.extent(level);
+        const size_t w = size_t(std::max(le.x, 1)), h = size_t(std::max(le.y, 1));
+        if (w > budget / 4 / h)
+            return false;
+        scratch = std::max(scratch, w * h * 4);
+        const size_t blocks = ((w + 3) / 4) * ((h + 3) / 4);
+        const size_t bytes = blocks * 16;
+        if (bytes > budget || texture.layers() > budget / bytes ||
+            texture.faces() > budget / (bytes * texture.layers()))
+            return false;
+        const size_t total = bytes * texture.layers() * texture.faces();
+        if (total > budget - retained)
+            return false;
+        retained += total;
+    }
+    if (scratch > budget - retained)
+        return false;
     xr_vector<u8> rgba;
     for (size_t layer = 0; layer < texture.layers(); ++layer)
         for (size_t face = 0; face < texture.faces(); ++face)
