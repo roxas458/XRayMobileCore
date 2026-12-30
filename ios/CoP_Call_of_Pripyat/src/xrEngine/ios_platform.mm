@@ -811,18 +811,30 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         NSString* appName = NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"];
         if (!appName.length)
             appName = NSBundle.mainBundle.infoDictionary[@"CFBundleName"] ?: @"S.T.A.L.K.E.R.";
+        // Game identity must survive IPA re-signing: signing services can replace bundleID.
+        // ping_game() reads the bundled Data/ios_args.txt (-cs/-soc/-cop) when the bundle ID no longer matches.
+        NSString* gameCode = ping_game();
+        if (!gameCode.length)
+        {
+            NSString* lowerName = appName.lowercaseString;
+            if ([lowerName containsString:@"clear sky"]) gameCode = @"cs";
+            else if ([lowerName containsString:@"call of pripyat"]) gameCode = @"cop";
+            else if ([lowerName containsString:@"shadow of chernobyl"]) gameCode = @"soc";
+        }
+        NSLog(@"OpenXRay GameData preflight: game=%@ bundleID=%@ appName=%@", gameCode ?: @"unknown", bundleID, appName);
+
         NSArray<NSString*>* requiredFiles = nil;
         BOOL requireClearSkyPatch03 = NO;
-        BOOL requireLocalization = ![bundleID isEqualToString:@"app.stalker.shadowofchernobyl"];
+        BOOL requireLocalization = ![gameCode isEqualToString:@"soc"];
         BOOL requireSocArchiveSet = NO;
-        if ([bundleID isEqualToString:@"app.stalker.callofpripyat"])
+        if ([gameCode isEqualToString:@"cop"])
         {
             // Call of Pripyat 1.6.02.
             requiredFiles = @[@"fsgame.ltx", @"resources/configs.db", @"resources/resources.db0",
                 @"resources/resources.db1", @"resources/resources.db2", @"resources/resources.db3",
                 @"resources/resources.db4", @"levels/levels.db0", @"levels/levels.db1", @"patches/xpatch_02.db"];
         }
-        else if ([bundleID isEqualToString:@"app.stalker.clearsky"])
+        else if ([gameCode isEqualToString:@"cs"])
         {
             // Clear Sky 1.5.10.
             requiredFiles = @[@"fsgame.ltx", @"resources/configs.db",
@@ -832,7 +844,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                 @"patches/xpatch_08.db", @"patches/xpatch_10.db"];
             requireClearSkyPatch03 = YES; // Steam suffix varies between distribution editions.
         }
-        else
+        else if ([gameCode isEqualToString:@"soc"])
         {
             // Shadow of Chernobyl 1.0006.
             NSMutableArray<NSString*>* socFiles = [NSMutableArray arrayWithObject:@"fsgame.ltx"];
