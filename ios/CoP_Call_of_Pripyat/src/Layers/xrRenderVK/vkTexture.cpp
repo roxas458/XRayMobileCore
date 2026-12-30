@@ -813,6 +813,18 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc)
     if (!P)
         g_vk_tex_inline_prepared = true;
     if (!P)
+    {
+#if defined(XR_PLATFORM_IOS)
+        try
+        {
+            P = vk_texture_prepare(fRName, g_vk_tex_preview_mode);
+        }
+        catch (const std::bad_alloc&)
+        {
+            Msg("! iOS synchronous texture preparation: allocation failed for %s", fRName);
+            return 0;
+        }
+#else
         P = vk_texture_prepare(fRName,
 #if defined(XR_PLATFORM_MOBILE)
             g_vk_tex_preview_mode
@@ -820,6 +832,8 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc)
             false
 #endif
         );
+#endif
+    }
     if (!P)
         return 0;
 #if defined(XR_PLATFORM_MOBILE)
