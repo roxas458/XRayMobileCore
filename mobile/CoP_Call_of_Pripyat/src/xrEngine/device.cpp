@@ -1011,6 +1011,7 @@ void CRenderDevice::Shutdown()
 #if defined(XR_PLATFORM_ANDROID)
     StopParallelFrameThread();
     android_shutdown_diag();
+    android_shutdown_thermal_monitor();
 #endif
 }
 
