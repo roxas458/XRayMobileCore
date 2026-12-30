@@ -49,8 +49,10 @@ class IOSMobileRegressionTests(unittest.TestCase):
             "soc": "ios-hosted-soc.yml",
         }[GAME]
         content = workflow.read_text(encoding="utf-8")
-        self.assertIn("IOS_STAMP_SDK=26.0 IOS_SDK_VERSION=", content)
-        self.assertNotIn("IOS_STAMP_SDK=preserve", content)
+        self.assertIn('if [ "$sdk_major" -ge 27 ]', content)
+        self.assertIn("stamp_sdk=preserve", content)
+        self.assertIn("stamp_sdk=26.0", content)
+        self.assertIn('IOS_STAMP_SDK="$stamp_sdk" IOS_SDK_VERSION="$sdk_version"', content)
 
     def test_resource_mount_checks_and_preserves_existing_gamedata(self):
         source = (ROOT / "src/xrEngine/ios_platform.mm").read_text(encoding="utf-8")

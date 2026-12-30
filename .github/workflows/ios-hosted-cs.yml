@@ -128,7 +128,14 @@ jobs:
           engine="bin/arm64/Release/StalkerMobile"
           test -s "$engine"
           xcrun lipo "$engine" -verify_arch arm64
-          IOS_STAMP_SDK=26.0 IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)" python3 ios/package_ipa.py cs "$engine" . dist/XRayMobileCore-CS.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          sdk_major="${sdk_version%%.*}"
+          stamp_sdk=preserve
+          # SDL2 has no UIScene lifecycle integration yet. iOS 27+ rejects
+          # SDK-27 binaries without it, so stamp those binaries as SDK 26.
+          # Keep the actual compiler SDK for current Xcode 16.4 / iOS 18.5 builds.
+          if [ "$sdk_major" -ge 27 ]; then stamp_sdk=26.0; fi
+          IOS_STAMP_SDK="$stamp_sdk" IOS_SDK_VERSION="$sdk_version" python3 ios/package_ipa.py cs "$engine" . dist/XRayMobileCore-CS.ipa --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
           python3 -m zipfile -t dist/XRayMobileCore-CS.ipa
       - uses: actions/upload-artifact@v4
         with:
