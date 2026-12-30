@@ -72,7 +72,7 @@ jobs:
       - name: Preflight
         run: |
           for script in ios/configure_native.sh ios/fetch_native_deps.sh ios/build_archive_libs_native.sh; do bash -n "$script"; done
-          python3 -m py_compile ios/package_ipa.py
+          python3 -m py_compile ios/package_ipa.py ios/touch_assets.py
           test -d ios/res/cop
           test -s ios/res/cop/Icon-60@2x.png
           printf '#include <iconv.h>\nint main(void) { iconv_t c = iconv_open("UTF-8", "UTF-8"); return iconv_close(c); }\n' > "$RUNNER_TEMP/iconv-check.c"
