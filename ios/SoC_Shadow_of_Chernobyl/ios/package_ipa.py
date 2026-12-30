@@ -195,6 +195,22 @@ def main():
             stamp_sdk(exe, STAMP_SDK)
 
         files = [] if a.no_data else walk_data(a.data)
+        port_files = []
+        if a.no_data:
+            overlay = dict(walk_data(os.path.join(HERE, '..', 'res', 'gamedata')))
+            overlay.update(walk_data(os.path.join(HERE, '..', 'android', 'gamedata')))
+            game_overlay = {'soc': 'gamedata_soc', 'cs': 'gamedata_cs'}.get(a.game)
+            if game_overlay:
+                overlay.update(walk_data(os.path.join(HERE, '..', 'android', game_overlay)))
+            from touch_assets import complete_touch_assets
+            complete_touch_assets(overlay, os.path.join(HERE, '..', 'src', 'xrGame', 'HUDManager.cpp'), tmp)
+            port_files = sorted(overlay.items())
+            for required_file in ('configs/touch_layout_default.ltx', 'scripts/mobile_adapt.script'):
+                if required_file not in overlay:
+                    raise RuntimeError('Missing mobile resource: ' + required_file)
+            for shader_dir in ('gl', 'gl_r1'):
+                if not any(rel.startswith('shaders/' + shader_dir + '/') for rel, _ in port_files):
+                    raise RuntimeError('Missing mobile shaders: ' + shader_dir)
         total = sum(os.path.getsize(p) for _, p in files)
         print(f'{a.game}: {len(files)} файлов данных, {total / 2**30:.2f} ГБ; движок {os.path.getsize(exe) / 2**20:.0f} МБ')
 
@@ -207,6 +223,23 @@ def main():
                 if name.endswith('.png'):
                     add_file(z, app + name, os.path.join(icons, name), compress=False)
             add_bytes(z, app + 'Data/ios_args.txt', (GAMES[a.game]['args'] + '\n').encode())
+            for rel, src in port_files:
+                if rel.startswith('configs/text/') and rel.endswith('.xml'):
+                    with open(src, 'rb') as f:
+                        raw = f.read()
+                    try:
+                        decoded = raw.decode('utf-8-sig')
+                    except UnicodeDecodeError:
+                        add_bytes(z, app + 'PortData/gamedata/' + rel, raw)
+                    else:
+                        import re
+                        match = re.search(r'encoding=["\']([^"\']+)["\']', decoded[:200], re.I)
+                        encoding = match.group(1) if match else 'utf-8'
+                        add_bytes(z, app + 'PortData/gamedata/' + rel, decoded.encode(encoding, errors='xmlcharrefreplace'))
+                else:
+                    add_file(z, app + 'PortData/gamedata/' + rel, src)
+            if port_files:
+                add_file(z, app + 'PortData/fsgame.ltx', os.path.join(HERE, '..', 'res', 'fsgame.ltx'))
             done = 0
             for i, (rel, src) in enumerate(files):
                 # Сжимается всё: и архивы игры (у полного APK ЧН deflate дал 3,25 ГБ из 5,1).
@@ -215,6 +248,16 @@ def main():
                 done += os.path.getsize(src)
                 if i % 500 == 0 or big_archive:
                     print(f'  {done / 2**30:5.2f} / {total / 2**30:.2f} ГБ  {rel}', flush=True)
+        with zipfile.ZipFile(tmp_out) as z:
+            required = [app + 'Info.plist', app + EXECUTABLE, app + 'Data/ios_args.txt']
+            if not a.no_data:
+                required.append(app + 'Data/fsgame.ltx')
+            if port_files:
+                required.append(app + 'PortData/fsgame.ltx')
+                required.extend(app + 'PortData/gamedata/' + rel for rel, _ in port_files if os.path.getsize(_) > 0)
+            for entry in required:
+                if z.getinfo(entry).file_size == 0:
+                    raise RuntimeError('Empty IPA entry: ' + entry)
         os.replace(tmp_out, a.out)
     print(f'готово: {a.out} ({os.path.getsize(a.out) / 2**30:.2f} ГБ)')
 
