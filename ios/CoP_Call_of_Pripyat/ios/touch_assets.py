@@ -103,12 +103,17 @@ def _blend_pixel(pixels, side, x, y, rgba):
     offset = 4 * (y * side + x)
     old_b, old_g, old_r, old_a = pixels[offset:offset+4]
     inv = 255 - a
-    out_a = a + old_a * inv // 255
-    if out_a <= 0:
+
+    # Keep the alpha denominator at full precision. Rounding it to an 8-bit
+    # value before dividing the color channels can produce channel value 256
+    # on partially transparent pixels (for example, amber pressed-state rims).
+    out_a_num = 255 * a + old_a * inv
+    if out_a_num <= 0:
         return
-    out_r = (r * a + old_r * old_a * inv // 255) // out_a
-    out_g = (g * a + old_g * old_a * inv // 255) // out_a
-    out_b = (b * a + old_b * old_a * inv // 255) // out_a
+    out_r = (r * a * 255 + old_r * old_a * inv) // out_a_num
+    out_g = (g * a * 255 + old_g * old_a * inv) // out_a_num
+    out_b = (b * a * 255 + old_b * old_a * inv) // out_a_num
+    out_a = (out_a_num + 127) // 255
     pixels[offset:offset+4] = bytes((out_b, out_g, out_r, out_a))
 
 
