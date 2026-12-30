@@ -295,6 +295,13 @@ void TaskManager::UnregisterThisThreadAsWorker()
     shouldPause.store(false, std::memory_order_release);
 }
 
+void TaskManager::UnregisterThisThreadAsAuxWorker()
+{
+    UnregisterThisThreadAsWorker();
+    const u32 previous = auxWorkers.fetch_sub(1, std::memory_order_acq_rel);
+    R_ASSERT(previous > 0);
+}
+
 void TaskManager::SetThreadStatus(bool active) noexcept
 {
     if (active)
