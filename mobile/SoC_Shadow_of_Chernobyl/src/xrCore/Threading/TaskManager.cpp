@@ -213,7 +213,8 @@ public:
 TaskManager::TaskManager()
 {
     ZoneScoped;
-    workers.reserve(std::thread::hardware_concurrency() + 1); // +1: поток параллельной последовательности кадра
+    const u32 hardwareThreadCount = xrmobile::taskHardwareThreadCount(std::thread::hardware_concurrency());
+    workers.reserve(static_cast<size_t>(hardwareThreadCount) + 1); // +1: поток параллельной последовательности кадра
     RegisterThisThreadAsWorker();
 }
 
@@ -221,7 +222,7 @@ void TaskManager::SpawnThreads()
 {
     ZoneScoped;
 
-    const u32 hardwareThreadCount = std::thread::hardware_concurrency();
+    const u32 hardwareThreadCount = xrmobile::taskHardwareThreadCount(std::thread::hardware_concurrency());
     const u32 threads = xrmobile::taskWorkerThreadCount(hardwareThreadCount, static_cast<u32>(OTHER_THREADS_COUNT));
     workerThreads.reserve(threads);
 

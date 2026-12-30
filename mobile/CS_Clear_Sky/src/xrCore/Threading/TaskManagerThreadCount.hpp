@@ -17,11 +17,17 @@
 
 namespace xrmobile
 {
+constexpr unsigned int taskHardwareThreadCount(unsigned int reportedThreadCount) noexcept
+{
+    return reportedThreadCount != 0 ? reportedThreadCount : 1u;
+}
+
 constexpr unsigned int taskWorkerThreadCount(unsigned int hardwareThreadCount,
                                              unsigned int reservedThreadCount) noexcept
 {
-    return hardwareThreadCount > reservedThreadCount
-        ? hardwareThreadCount - reservedThreadCount
+    const unsigned int normalizedThreadCount = taskHardwareThreadCount(hardwareThreadCount);
+    return normalizedThreadCount > reservedThreadCount
+        ? normalizedThreadCount - reservedThreadCount
         : 0u;
 }
 } // namespace xrmobile
