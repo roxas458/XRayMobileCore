@@ -30,10 +30,37 @@
 #include <cstring>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 
 namespace
 {
 std::atomic<bool> g_audio_interrupted{ false };
+
+std::atomic<unsigned> g_memory_warnings{0};
+std::atomic<unsigned> g_memory_pressure_epoch{0};
+
+void setup_memory_diagnostics()
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+            object:nil queue:nil usingBlock:^(NSNotification*) {
+                g_memory_warnings.fetch_add(1, std::memory_order_relaxed);
+                g_memory_pressure_epoch.fetch_add(1, std::memory_order_relaxed);
+                task_vm_info_data_t info{};
+                mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+                const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
+                    reinterpret_cast<task_info_t>(&info), &count);
+                const double available = double(os_proc_available_memory()) / (1024.0 * 1024.0);
+                if (result == KERN_SUCCESS)
+                    NSLog(@"[XRayMobileCore] iOS memory warning: footprint %.1f MiB, available %.1f MiB",
+                        double(info.phys_footprint) / (1024.0 * 1024.0), available);
+                else
+                    NSLog(@"[XRayMobileCore] iOS memory warning: footprint unavailable, available %.1f MiB", available);
+            }];
+    });
+}
 
 std::mutex g_ime_lock;
 std::string g_ime_pending;
@@ -746,10 +773,32 @@ bool xr_ios_write_zip(NSString* zipPath, NSArray<NSString*>* files) { return wri
 UIViewController* xr_ios_top_vc() { return top_view_controller(); }
 void xr_ios_show_report(); // ios_report.mm
 
+extern "C" bool xr_ios_memory_snapshot(double* footprint, double* available)
+{
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    *available = double(os_proc_available_memory()) / (1024.0 * 1024.0);
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return false;
+    *footprint = double(info.phys_footprint) / (1024.0 * 1024.0);
+    return true;
+}
+
+extern "C" unsigned xr_ios_memory_pressure_epoch()
+{
+    return g_memory_pressure_epoch.load(std::memory_order_relaxed);
+}
+
+extern "C" unsigned xr_ios_take_memory_warnings()
+{
+    return g_memory_warnings.exchange(0, std::memory_order_relaxed);
+}
+
 extern "C" void xr_ios_prepare(char* args, size_t args_size)
 {
     @autoreleasepool
     {
+        setup_memory_diagnostics();
         NSString* data = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Data"];
         NSString* game = data;
         // Отладочная сборка без данных (package_ipa.py --no-data): данные игры один раз кладутся в контейнер
