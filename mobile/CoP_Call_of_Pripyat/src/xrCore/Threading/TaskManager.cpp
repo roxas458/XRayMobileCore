@@ -298,7 +298,7 @@ void TaskManager::UnregisterThisThreadAsWorker()
 void TaskManager::UnregisterThisThreadAsAuxWorker()
 {
     UnregisterThisThreadAsWorker();
-    const u32 previous = auxWorkers.fetch_sub(1, std::memory_order_acq_rel);
+    const size_t previous = auxWorkers.fetch_sub(1, std::memory_order_acq_rel);
     R_ASSERT(previous > 0);
 }
 
