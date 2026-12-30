@@ -279,7 +279,7 @@ class LauncherActivity : Activity() {
         installing = true
         worker = Thread({
             try {
-                val source = files.scan(this, tree)
+                val source = files.scanTree(this, tree)
                 LauncherLog.write("в папке: ${source.state}, архивов ${source.files.size}, ${source.totalBytes shr 20} МБ")
                 if (source.state != GameFiles.State.OK) {
                     installing = false
@@ -291,7 +291,7 @@ class LauncherActivity : Activity() {
                     else "Copying the game files\nThis may take a few minutes"
                 }
                 var lastName = ""
-                files.copy(this, source) { p ->
+                files.copy(source) { p ->
                     if (p.name != lastName) {
                         lastName = p.name
                         LauncherLog.write("  ${p.name} (${p.doneBytes shr 20} / ${p.totalBytes shr 20} МБ)")
