@@ -91,7 +91,17 @@ void CScriptProcess::update()
         scriptEngine->script_log(LuaMessageType::Info, "%s", g_ca_stdout);
         fflush(stderr);
     }
-#if defined(DEBUG)
+#if defined(XR_PLATFORM_IOS) && !defined(DEBUG)
+    // Run on the existing Lua owner thread; never collect from a worker.
+    if (std::chrono::steady_clock::now() - updateTimer.start < std::chrono::milliseconds(2))
+    {
+        lua_State* state = scriptEngine->lua();
+        const int heapKb = lua_gc(state, LUA_GCCOUNT, 0);
+        // Step size is a work hint, not a hard time limit. Keep automatic GC enabled.
+        if (heapKb >= 64 * 1024)
+            lua_gc(state, LUA_GCSTEP, heapKb >= 128 * 1024 ? 8 : 2);
+    }
+#elif defined(DEBUG)
     try
     {
 #pragma todo("Dima cant find this function 'lua_setgcthreshold' ")
