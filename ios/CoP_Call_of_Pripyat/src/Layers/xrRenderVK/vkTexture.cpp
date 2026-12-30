@@ -1011,6 +1011,7 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
         return false;
     pf_state& st = pf();
     std::scoped_lock lock(st.mtx);
+    const std::string key = pf_key(name, preview);
 #if defined(XR_PLATFORM_IOS)
     const unsigned epoch = xr_ios_memory_pressure_epoch();
     if (epoch != st.pressure_epoch)
@@ -1022,7 +1023,7 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
         for (auto it = st.map.begin(); it != st.map.end();)
         {
             const auto& e = it->second;
-            if (e->state != vk_prefetch_state::pending && now - e->touched > 2000)
+            if (it->first != key && e->state != vk_prefetch_state::pending && now - e->touched > 2000)
             {
                 released += e->bytes;
                 st.ready_bytes -= e->bytes;
@@ -1035,7 +1036,6 @@ bool vk_texture_prefetch(LPCSTR name, bool preview)
             double(released) / (1024.0 * 1024.0));
     }
 #endif
-    const std::string key = pf_key(name, preview);
     if (const auto it = st.map.find(key); it != st.map.end())
     {
         it->second->touched = Device.dwTimeContinual;
@@ -1109,9 +1109,19 @@ bool vk_texture_lite_warm(LPCSTR name)
         if (L.bytes >= kLiteCap || L.map.count(name) || !L.tried.insert(name).second)
             return true;
     }
-    std::scoped_lock lock(st.mtx);
-    if (st.warm_inflight >= 2 || st.queue.size() > 8 || st.queue_hi.size() > 8 || st.map.count(std::string(name) + "|w"))
+    std::unique_lock lock(st.mtx);
+    if (st.warm_inflight >= 2 || st.queue.size() > 8 || st.queue_hi.size() > 8 || st.map.count(std::string(name) + "|w")
+#if defined(XR_PLATFORM_IOS)
+        || std::chrono::steady_clock::now() < st.pressure_until
+#endif
+        )
+    {
+        lock.unlock();
+        lite_state& L = lite();
+        std::scoped_lock liteLock(L.mtx);
+        L.tried.erase(name);
         return false;
+    }
     if (!st.started)
     {
         st.started = true;
