@@ -36,6 +36,7 @@ ENGINE_API void android_purge_heap(bool log);
 ENGINE_API void android_poll_console();
 ENGINE_API void android_run_console_queue(); // команды живой консоли -- в начале кадра, вне параллельных задач
 ENGINE_API void android_poll_diag();
+ENGINE_API void android_shutdown_diag();
 ENGINE_API void android_report_previous_run();
 ENGINE_API int android_soc_temp();
 
