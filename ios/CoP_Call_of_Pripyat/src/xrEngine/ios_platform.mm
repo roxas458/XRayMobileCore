@@ -37,12 +37,15 @@ namespace
 {
 std::atomic<bool> g_audio_interrupted{ false };
 
+std::atomic<unsigned> g_memory_warnings{0};
+
 void setup_memory_diagnostics()
 {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
             object:nil queue:nil usingBlock:^(NSNotification*) {
+                g_memory_warnings.fetch_add(1, std::memory_order_relaxed);
                 task_vm_info_data_t info{};
                 mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
                 const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
@@ -816,6 +819,11 @@ NSString* xr_ios_build_logs_zip()
 bool xr_ios_write_zip(NSString* zipPath, NSArray<NSString*>* files) { return write_stored_zip(zipPath, files); }
 UIViewController* xr_ios_top_vc() { return top_view_controller(); }
 void xr_ios_show_report(); // ios_report.mm
+
+extern "C" unsigned xr_ios_take_memory_warnings()
+{
+    return g_memory_warnings.exchange(0, std::memory_order_relaxed);
+}
 
 extern "C" void xr_ios_prepare(char* args, size_t args_size)
 {
