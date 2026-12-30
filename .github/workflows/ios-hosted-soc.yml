@@ -1,0 +1,113 @@
+name: iOS ARM64 SoC (experimental)
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-14
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: ios/SoC_Shadow_of_Chernobyl
+    env:
+      IOS_MIN_VERSION: "15.0"
+      XRAY_IOS_ARCHIVE_PREFIX: ${{ runner.temp }}/xray-ios-deps/prefix
+      XRAY_ANDROID_DEPS_DIR: ${{ runner.temp }}/xray-ios-deps/android
+      IOS_MOLTENVK: ${{ runner.temp }}/xray-ios-deps/MoltenVK
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          brew install cmake ninja
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Fetch iOS dependencies
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/xray-ios-deps"
+          mkdir -p "$deps"
+          git clone --depth 1 --branch v5.6.4 https://github.com/tukaani-project/xz.git "$deps/xz"
+          git clone --depth 1 --branch v3.7.7 https://github.com/libarchive/libarchive.git "$deps/archive"
+          git clone --depth 1 --branch 5.2.0 https://github.com/ARM-software/astc-encoder.git "$deps/astc"
+          curl --fail --location --retry 3 https://github.com/KhronosGroup/MoltenVK/releases/download/v1.3.0/MoltenVK-ios.tar -o "$deps/mvk.tar"
+          tar -xf "$deps/mvk.tar" -C "$deps"
+          mvk="$(find "$deps" -type f -path '*/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a' -print -quit)"
+          test -n "$mvk"
+          echo "IOS_MOLTENVK=${mvk%/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a}" >> "$GITHUB_ENV"
+          echo "XZ_SOURCE=$deps/xz" >> "$GITHUB_ENV"
+          echo "LIBARCHIVE_SOURCE=$deps/archive" >> "$GITHUB_ENV"
+          echo "ASTCENC_SOURCE=$deps/astc" >> "$GITHUB_ENV"
+      - name: Build static iOS dependencies
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/xray-ios-deps"
+          prefix="$XRAY_IOS_ARCHIVE_PREFIX"
+          mkdir -p "$prefix"
+          cat > "$RUNNER_TEMP/ios-toolchain.cmake" <<'EOF'
+          set(CMAKE_SYSTEM_NAME iOS)
+          set(CMAKE_OSX_SYSROOT iphoneos CACHE STRING "" FORCE)
+          set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "" FORCE)
+          set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "" FORCE)
+          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+          EOF
+          build() {
+            name="$1"; source="$2"; shift 2
+            cmake -S "$source" -B "$deps/build-$name" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/ios-toolchain.cmake" \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+              -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" "$@"
+            cmake --build "$deps/build-$name" --parallel 2
+            cmake --install "$deps/build-$name"
+          }
+          build xz "$XZ_SOURCE" -DBUILD_TESTING=OFF
+          build archive "$LIBARCHIVE_SOURCE" -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_OPENSSL=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_LZ4=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF -DENABLE_LZMA=ON
+          build astc "$ASTCENC_SOURCE" -DASTCENC_CLI=OFF -DASTCENC_ISA_NEON=ON -DASTCENC_UNITTEST=OFF
+          mkdir -p "$prefix/lib" "$prefix/include"
+          astc_lib="$deps/build-astc/Source/libastcenc-neon-static.a"
+          test -f "$astc_lib"
+          install -m 644 "$astc_lib" "$prefix/lib/libastcenc.a"
+          install -m 644 "$ASTCENC_SOURCE/Source/astcenc.h" "$prefix/include/astcenc.h"
+          test -f "$IOS_MOLTENVK/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a"
+      - name: Configure iOS engine
+        run: |
+          cat > "$RUNNER_TEMP/ios-toolchain.cmake" <<'EOF'
+          set(CMAKE_SYSTEM_NAME iOS)
+          set(CMAKE_OSX_SYSROOT iphoneos CACHE STRING "" FORCE)
+          set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "" FORCE)
+          set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "" FORCE)
+          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+          EOF
+          cmake -G Ninja -S . -B build-ios-native \
+            -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/ios-toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DXRAY_USE_LUAJIT=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DXRAY_IOS_ARCHIVE_PREFIX="$XRAY_IOS_ARCHIVE_PREFIX" \
+            -DXRAY_ANDROID_DEPS_DIR="$XRAY_ANDROID_DEPS_DIR" \
+            -DMOLTENVK_DIR="$IOS_MOLTENVK"
+      - name: Compile
+        run: |
+          jobs="$(sysctl -n hw.logicalcpu)"
+          if [ "$jobs" -gt 6 ]; then jobs=6; fi
+          cmake --build build-ios-native --target xr_3da --parallel "$jobs"
+      - name: Package unsigned IPA (engine only)
+        run: |
+          mkdir -p dist
+          engine="bin/arm64/Release/StalkerMobile"
+          test -s "$engine"
+          xcrun lipo "$engine" -verify_arch arm64
+          IOS_STAMP_SDK=preserve python3 ios/package_ipa.py soc "$engine" res "dist/XRayMobileCore-SoC.ipa" --no-data --version 0.1.0 --strip "$(xcrun --find strip)"
+          python3 -m zipfile -t "dist/XRayMobileCore-SoC.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XRayMobileCore-SoC-iOS-unsigned
+          path: ios/SoC_Shadow_of_Chernobyl/dist/*.ipa
+          if-no-files-found: error
