@@ -2,6 +2,7 @@
 #if defined(XR_PLATFORM_IOS)
 #include "MobilePerformanceProfiler.h"
 #include "AsyncProfileCsv.h"
+extern "C" unsigned xr_ios_take_memory_warnings();
 #endif
 #if defined(XR_PLATFORM_MOBILE)
 #if defined(XR_PLATFORM_MOBILE) || defined(XR_PLATFORM_LINUX)
@@ -961,6 +962,10 @@ void CRenderDevice::FrameMove()
 
     dwFrame++;
     Core.dwFrame = dwFrame;
+#if defined(XR_PLATFORM_IOS)
+    if (const unsigned warnings = xr_ios_take_memory_warnings())
+        Msg("! iOS memory pressure: %u system warning(s), frame %u", warnings, dwFrame);
+#endif
 #if defined(XR_PLATFORM_MOBILE)
     xr_stall_beat();
 #endif
