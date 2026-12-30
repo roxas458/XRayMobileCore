@@ -1,4 +1,5 @@
 #include <chrono>
+#include <new>
 #include "stdafx.h"
 #include "xrCore/ios_sysprop.h"
 
@@ -932,7 +933,20 @@ void pf_worker()
             q.erase(best);
         }
         const u64 t_start = CPU::QPC();
-        std::shared_ptr<vk_tex_prepared> result = vk_texture_prepare(e->name.c_str(), e->preview);
+        std::shared_ptr<vk_tex_prepared> result;
+#if defined(XR_PLATFORM_IOS)
+        try
+        {
+            result = vk_texture_prepare(e->name.c_str(), e->preview);
+        }
+        catch (const std::bad_alloc&)
+        {
+            // Publish failure through the normal completion path below.
+            Msg("! iOS texture preparation: allocation failed for %s", e->name.c_str());
+        }
+#else
+        result = vk_texture_prepare(e->name.c_str(), e->preview);
+#endif
         {
             // Сводка по предзагрузке (в журнал раз в 100 текстур): сколько готовится и сколько ждёт в очереди.
             static std::atomic<u32> jobs{ 0 }, prep_us{ 0 }, wait_us{ 0 }, prep_max{ 0 }, wait_max{ 0 };
