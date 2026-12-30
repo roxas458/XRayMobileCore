@@ -1010,6 +1010,7 @@ void CRenderDevice::Shutdown()
     seqAppEnd.Process();
 #if defined(XR_PLATFORM_ANDROID)
     StopParallelFrameThread();
+    android_shutdown_diag();
 #endif
 }
 
