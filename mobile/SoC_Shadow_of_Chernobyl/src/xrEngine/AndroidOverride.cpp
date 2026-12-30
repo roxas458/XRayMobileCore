@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <chrono>
+#include <condition_variable>
 #include <thread>
 #include <system_error>
 #include <mutex>
@@ -40,6 +41,13 @@ void android_app_files_path(pstr out, size_t size, pcstr name)
 std::mutex g_mem_detail_mutex;
 std::thread g_mem_detail_worker;
 std::atomic_bool g_mem_detail_running{ false };
+std::mutex g_thermal_lifecycle_mutex;
+std::mutex g_thermal_wait_mutex;
+std::condition_variable g_thermal_cv;
+std::thread g_thermal_worker;
+std::atomic_bool g_thermal_stop{ false };
+std::atomic<int> g_thermal_latest{ 0 };
+bool g_thermal_started{ false };
 } // namespace
 
 // Return unused allocator heap pages to Android (minSdkVersion is 28).
@@ -424,7 +432,7 @@ static int android_soc_temp_read()
 {
     // Читается из фонового потока, который живёт до конца процесса: список не уничтожается
     // при выходе (статический деструктор под работающим потоком -- падение при закрытии).
-    static auto& zones = *new std::vector<std::string>();
+    static std::vector<std::string> zones;
     static bool listed = false;
 
     if (!listed)
@@ -474,21 +482,54 @@ static int android_soc_temp_read()
 // second is finer than the temperature ever changes.
 ENGINE_API int android_soc_temp()
 {
-    static std::atomic<int> latest{ 0 };
-    static std::once_flag started;
-    std::call_once(started, []
     {
-        latest = android_soc_temp_read();
-        std::thread([]
+        std::lock_guard<std::mutex> lifecycleGuard(g_thermal_lifecycle_mutex);
+        if (!g_thermal_started)
         {
-            for (;;)
+            // Сначала берём начальное значение синхронно, затем обновляем его в фоне.
+            g_thermal_latest.store(android_soc_temp_read(), std::memory_order_release);
+            g_thermal_stop.store(false, std::memory_order_release);
+            try
             {
-                std::this_thread::sleep_for(std::chrono::seconds(1));
-                latest = android_soc_temp_read();
+                g_thermal_worker = std::thread([] {
+                    for (;;)
+                    {
+                        std::unique_lock<std::mutex> waitGuard(g_thermal_wait_mutex);
+                        if (g_thermal_cv.wait_for(waitGuard, std::chrono::seconds(1), [] {
+                                return g_thermal_stop.load(std::memory_order_acquire);
+                            }))
+                            break;
+                        waitGuard.unlock();
+
+                        g_thermal_latest.store(android_soc_temp_read(), std::memory_order_release);
+                    }
+                });
+                g_thermal_started = true;
             }
-        }).detach();
-    });
-    return latest;
+            catch (const std::system_error& error)
+            {
+                g_thermal_stop.store(true, std::memory_order_release);
+                Msg("! Android: не удалось запустить мониторинг температуры: %s", error.what());
+            }
+        }
+    }
+
+    return g_thermal_latest.load(std::memory_order_acquire);
+}
+
+ENGINE_API void android_shutdown_thermal_monitor()
+{
+    std::lock_guard<std::mutex> lifecycleGuard(g_thermal_lifecycle_mutex);
+    if (!g_thermal_started)
+        return;
+
+    g_thermal_stop.store(true, std::memory_order_release);
+    g_thermal_cv.notify_all();
+    if (g_thermal_worker.joinable())
+        g_thermal_worker.join();
+
+    g_thermal_started = false;
+    g_thermal_stop.store(false, std::memory_order_release);
 }
 
 #endif
