@@ -17,6 +17,8 @@
 ENGINE_API FILE* android_open_override(pcstr name);
 // <папка данных приложения>/<name> (XRAY_APP_PATH); пустая строка, если папки нет.
 ENGINE_API void android_files_path(pstr out, size_t size, pcstr name);
+// Возвратить системе свободные страницы кучи Android.
+ENGINE_API void android_purge_heap(bool log);
 
 // Консольные команды, принимаемые на ходу, и температура кристалла.
 //
