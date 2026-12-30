@@ -38,6 +38,15 @@ void android_app_files_path(pstr out, size_t size, pcstr name)
 }
 } // namespace
 
+// Возвращает системному аллокатору неиспользуемые страницы кучи.
+// M_PURGE доступен начиная с Android API 28 (минимальный API приложения — 28).
+ENGINE_API void android_purge_heap(bool log)
+{
+    const bool success = mallopt(M_PURGE, 0) != 0;
+    if (log)
+        Msg("* Android: запрос на возврат свободных страниц кучи: %s", success ? "выполнен" : "не поддержан аллокатором");
+}
+
 ENGINE_API void android_files_path(pstr out, size_t size, pcstr name)
 {
     android_app_files_path(out, size, name);
