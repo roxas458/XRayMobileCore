@@ -161,10 +161,9 @@ def validate_game_data(game, root):
             'levels/levels.db0', 'levels/levels.db1', 'patches/xpatch_02.db',
         ]
     elif game == 'cs':
-        # Steam 1.5.10 may contain the full incremental chain
-        # (xpatch_03_steam, 04, 05, 07, 08, 10), while GOG layouts can
-        # omit the separate intermediate archives. Both share xpatch_10.
-        # walk_data() keeps every archive that the player's install contains.
+        # Accept both the compact GOG layout and the full Steam patch chain.
+        # When intermediate Steam archives are present, validate the full set;
+        # walk_data() then keeps every archive from the player's installation.
         required = [
             'fsgame.ltx', 'resources/configs.db',
             'resources/resources.db0', 'resources/resources.db1', 'resources/resources.db2',
@@ -191,16 +190,33 @@ def validate_game_data(game, root):
 
     if game == 'cs':
         patches = os.path.join(root, 'patches')
-        has_patch10 = False
+        usable_patches = set()
         if os.path.isdir(patches):
-            has_patch10 = any(
-                name.lower().startswith('xpatch_10') and name.lower().endswith('.db')
-                and os.path.isfile(os.path.join(patches, name))
-                and os.path.getsize(os.path.join(patches, name)) > 0
-                for name in os.listdir(patches)
-            )
-        if not has_patch10:
+            for name in os.listdir(patches):
+                lower = name.lower()
+                path = os.path.join(patches, name)
+                if (lower.endswith('.db') and os.path.isfile(path)
+                        and os.path.getsize(path) > 0):
+                    usable_patches.add(lower)
+
+        def has_patch(prefix):
+            return any(name.startswith(prefix) for name in usable_patches)
+
+        intermediate_prefixes = (
+            'xpatch_03', 'xpatch_04', 'xpatch_05', 'xpatch_07', 'xpatch_08',
+        )
+        has_intermediate_chain = any(has_patch(prefix) for prefix in intermediate_prefixes)
+
+        if not has_patch('xpatch_10'):
             missing.append('patches/xpatch_10*.db (final 1.5.10 archive)')
+
+        # GOG may contain only the consolidated final archive. If any Steam/
+        # retail intermediate is present, require the complete patch chain so
+        # a partially copied GameData folder is not mistaken for a valid install.
+        if has_intermediate_chain:
+            for prefix in intermediate_prefixes:
+                if not has_patch(prefix):
+                    missing.append('patches/%s*.db (incomplete 1.5.10 Steam patch chain)' % prefix)
 
     if game in ('cop', 'cs'):
         localization = os.path.join(root, 'localization')

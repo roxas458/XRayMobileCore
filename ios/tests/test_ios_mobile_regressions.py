@@ -160,6 +160,13 @@ class IOSMobileRegressionTests(unittest.TestCase):
                             with self.assertRaises(SystemExit) as error:
                                 module.validate_game_data("cs", root)
                             self.assertIn("xpatch_10", str(error.exception))
+                        else:
+                            # A Steam-style folder with one intermediate patch
+                            # removed must fail instead of passing on xpatch_10.
+                            (root / "patches/xpatch_05.db").unlink()
+                            with self.assertRaises(SystemExit) as error:
+                                module.validate_game_data("cs", root)
+                            self.assertIn("xpatch_05", str(error.exception))
 
     def test_alpha_blending_never_overflows_bgra8(self):
         rng = random.Random(20261231)

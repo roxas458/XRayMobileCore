@@ -1002,10 +1002,9 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         }
         else if ([gameCode isEqualToString:@"cs"])
         {
-            // Clear Sky 1.5.10: Steam commonly has the incremental chain
-            // xpatch_03_steam/04/05/07/08/10; GOG layouts may omit the
-            // separate intermediate files. Both include the final xpatch_10.
-            // Accept both and let the filesystem mount every archive present.
+            // Clear Sky 1.5.10: accept GOG's compact final archive or the
+            // complete Steam/retail incremental chain. Any archives present
+            // are mounted by the normal filesystem search paths.
             requiredFiles = @[@"fsgame.ltx", @"resources/configs.db",
                 @"resources/resources.db0", @"resources/resources.db1", @"resources/resources.db2",
                 @"levels/levels.db0", @"levels/levels.db1", @"levels/levels.db2"];
@@ -1055,22 +1054,42 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
             }
             if (requireClearSkyPatch10)
             {
-                BOOL foundPatch10 = NO;
                 NSString* patchFolder = [folder stringByAppendingPathComponent:@"patches"];
                 NSArray<NSString*>* patchEntries = [fm contentsOfDirectoryAtPath:patchFolder error:nil] ?: @[];
-                for (NSString* name in patchEntries)
-                {
-                    NSString* lower = name.lowercaseString;
-                    if ([lower hasPrefix:@"xpatch_10"] && [lower hasSuffix:@".db"] &&
-                        isUsableFile([patchFolder stringByAppendingPathComponent:name]))
+                BOOL (^hasPatch)(NSString*) = ^BOOL(NSString* prefix) {
+                    for (NSString* name in patchEntries)
                     {
-                        foundPatch10 = YES;
+                        NSString* lower = name.lowercaseString;
+                        if ([lower hasPrefix:prefix] && [lower hasSuffix:@".db"] &&
+                            isUsableFile([patchFolder stringByAppendingPathComponent:name]))
+                            return YES;
+                    }
+                    return NO;
+                };
+
+                NSArray<NSString*>* intermediatePrefixes =
+                    @[@"xpatch_03", @"xpatch_04", @"xpatch_05", @"xpatch_07", @"xpatch_08"];
+                BOOL hasIntermediateChain = NO;
+                for (NSString* prefix in intermediatePrefixes)
+                    if (hasPatch(prefix))
+                    {
+                        hasIntermediateChain = YES;
                         break;
                     }
-                }
-                NSLog(@"OpenXRay Clear Sky patches: %@", patchEntries);
-                if (!foundPatch10)
+
+                if (!hasPatch(@"xpatch_10"))
                     [result addObject:@"patches/xpatch_10*.db (final 1.5.10 archive)"];
+
+                // GOG may contain only the consolidated final archive. If any
+                // Steam/retail intermediate is present, require the complete
+                // chain so a partially copied GameData folder is rejected.
+                if (hasIntermediateChain)
+                    for (NSString* prefix in intermediatePrefixes)
+                        if (!hasPatch(prefix))
+                            [result addObject:[NSString stringWithFormat:
+                                @"patches/%@*.db (incomplete 1.5.10 Steam patch chain)", prefix]];
+
+                NSLog(@"OpenXRay Clear Sky patches: %@", patchEntries);
             }
             // Localization is installed separately in some Steam/retail editions.
             BOOL hasLocalization = NO;
