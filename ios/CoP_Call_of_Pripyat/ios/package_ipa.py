@@ -161,8 +161,10 @@ def validate_game_data(game, root):
             'levels/levels.db0', 'levels/levels.db1', 'patches/xpatch_02.db',
         ]
     elif game == 'cs':
-        # GOG's 1.5.10 package uses the final xpatch_10 archive; earlier
-        # incremental Steam/retail archives are not separate mandatory files.
+        # Steam 1.5.10 may contain the full incremental chain
+        # (xpatch_03_steam, 04, 05, 07, 08, 10), while GOG layouts can
+        # omit the separate intermediate archives. Both share xpatch_10.
+        # walk_data() keeps every archive that the player's install contains.
         required = [
             'fsgame.ltx', 'resources/configs.db',
             'resources/resources.db0', 'resources/resources.db1', 'resources/resources.db2',

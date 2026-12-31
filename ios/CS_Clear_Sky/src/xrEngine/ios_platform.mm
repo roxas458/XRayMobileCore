@@ -1002,9 +1002,10 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         }
         else if ([gameCode isEqualToString:@"cs"])
         {
-            // Clear Sky 1.5.10. GOG ships the final xpatch_10 archive as its
-            // distribution marker; earlier Steam/retail patch archives are not
-            // required to be present as separate files in every package.
+            // Clear Sky 1.5.10: Steam commonly has the incremental chain
+            // xpatch_03_steam/04/05/07/08/10; GOG layouts may omit the
+            // separate intermediate files. Both include the final xpatch_10.
+            // Accept both and let the filesystem mount every archive present.
             requiredFiles = @[@"fsgame.ltx", @"resources/configs.db",
                 @"resources/resources.db0", @"resources/resources.db1", @"resources/resources.db2",
                 @"levels/levels.db0", @"levels/levels.db1", @"levels/levels.db2"];
