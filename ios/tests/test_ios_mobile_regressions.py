@@ -101,6 +101,43 @@ class IOSMobileRegressionTests(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
 
+            # Call of Pripyat 1.6.02 uses the same retail archive set in both
+            # storefronts; Shadow of Chernobyl 1.0006 may number its nine base
+            # archives db0-db8 or db1-db9. Both layouts must be accepted.
+            cop_files = [
+                "fsgame.ltx", "resources/configs.db",
+                "resources/resources.db0", "resources/resources.db1",
+                "resources/resources.db2", "resources/resources.db3",
+                "resources/resources.db4", "levels/levels.db0",
+                "patches/xpatch_02.db", "localization/russian.db",
+            ]
+            soc_alpha = ["gamedata.db" + suffix for suffix in ("a", "b", "c", "d")]
+            soc_numbered = {
+                "GOG": ["gamedata.db%d" % number for number in range(0, 9)],
+                "Steam": ["gamedata.db%d" % number for number in range(1, 10)],
+            }
+            for storefront in ("GOG", "Steam"):
+                for game, relative_files in (
+                    ("cop", cop_files),
+                    ("soc", ["fsgame.ltx"] + soc_alpha + soc_numbered[storefront]),
+                ):
+                    with self.subTest(package=package_path.parent.parent.name,
+                                      storefront=storefront, game=game):
+                        with tempfile.TemporaryDirectory() as temp:
+                            root = Path(temp)
+                            for relative in relative_files:
+                                fixture = root / relative
+                                fixture.parent.mkdir(parents=True, exist_ok=True)
+                                fixture.write_bytes(b"fixture")
+                            module.validate_game_data(game, root)
+
+            for storefront, patch_archives in layouts.items():
+                with self.subTest(package=package_path.parent.parent.name, storefront=storefront):
+                "package_ipa_storefront_test_%d" % index, package_path
+            )
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+
             for storefront, patch_archives in layouts.items():
                 with self.subTest(package=package_path.parent.parent.name, storefront=storefront):
                     with tempfile.TemporaryDirectory() as temp:
