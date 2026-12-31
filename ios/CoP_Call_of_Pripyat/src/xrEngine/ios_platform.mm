@@ -380,7 +380,7 @@ NSString* prepare_resource_root(NSString* data)
             if (![fm fileExistsAtPath:shaderPath isDirectory:&shaderIsDirectory] ||
                 !shaderIsDirectory || !hasShaderSource)
                 fatal_error_and_exit(@"Mobile shaders / Мобильные шейдеры",
-                    [NSString stringWithFormat:@"Не найдены исходники шейдеров %@. Переустановите IPA.\\n\\nRequired shader sources are missing from PortData: %@. Reinstall the IPA.",
+                    [NSString stringWithFormat:@"Не найдены исходники шейдеров %@. Переустановите IPA.\n\nRequired shader sources are missing from PortData: %@. Reinstall the IPA.",
                         shaderFolder, shaderFolder]);
         }
     }
