@@ -111,7 +111,7 @@ class IOSMobileRegressionTests(unittest.TestCase):
                 "resources/resources.db0", "resources/resources.db1",
                 "resources/resources.db2", "resources/resources.db3",
                 "resources/resources.db4", "levels/levels.db0",
-                "patches/xpatch_02.db", "localization/russian.db",
+                "levels/levels.db1", "patches/xpatch_02.db", "localization/russian.db",
             ]
             soc_alpha = ["gamedata.db" + suffix for suffix in ("a", "b", "c", "d")]
             soc_numbered = {
