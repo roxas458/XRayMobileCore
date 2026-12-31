@@ -73,7 +73,9 @@ class IOSMobileRegressionTests(unittest.TestCase):
     def test_clear_sky_steam_and_gog_1510_archive_layout(self):
         cs_platform = (REPO / "ios/CS_Clear_Sky/src/xrEngine/ios_platform.mm").read_text(encoding="utf-8")
         self.assertIn("requireClearSkyPatch10", cs_platform)
-        self.assertIn('hasPrefix:@"xpatch_10"', cs_platform)
+        self.assertIn("BOOL (^hasPatch)(NSString* prefix)", cs_platform)
+        self.assertIn("[lower hasPrefix:prefix]", cs_platform)
+        self.assertIn('if (!hasPatch(@"xpatch_10"))', cs_platform)
         self.assertIn("requireClearSkyPatch10 = YES;", cs_platform)
         for suffix in ("04", "05", "07", "08"):
             self.assertNotIn('@"patches/xpatch_' + suffix + '.db"', cs_platform)
