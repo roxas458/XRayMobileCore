@@ -65,6 +65,9 @@ class IOSMobileRegressionTests(unittest.TestCase):
         self.assertIn("PortData/gamedata is missing", source)
         self.assertIn("S_ISLNK(existingMountStat.st_mode)", source)
         self.assertIn("unlink(merged.fileSystemRepresentation)", source)
+        self.assertIn("[sources addObject:port];", source)
+        self.assertLess(source.index("[sources addObject:port];"), source.index("for (NSString* source in sources)"))
+        self.assertIn("hasShaderSource", source)
 
     def test_alpha_blending_never_overflows_bgra8(self):
         rng = random.Random(20261231)
@@ -118,6 +121,8 @@ class IOSMobileRegressionTests(unittest.TestCase):
                 prefix = "Payload/StalkerMobile.app/"
                 self.assertEqual(archive.read(prefix + "Data/ios_args.txt"), EXPECTED_ARGS)
                 self.assertIn(prefix + "PortData/fsgame.ltx", archive.namelist())
+                self.assertIn(prefix + "PortData/gamedata/shaders/gl/test", archive.namelist())
+                self.assertIn(prefix + "PortData/gamedata/shaders/gl_r1/test", archive.namelist())
                 self.assertFalse(any(x.startswith(prefix + "Data/gamedata") for x in archive.namelist()))
                 textures = [x for x in archive.namelist() if "/textures/ui/" in x]
                 self.assertGreaterEqual(len(textures), 80)

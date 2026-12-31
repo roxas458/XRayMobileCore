@@ -269,6 +269,10 @@ NSString* prepare_resource_root(NSString* data)
                 [sources addObject:path];
         }
 
+        // PortData carries the mobile renderer shaders, scripts and UI resources.
+        // Add it last so the packaged mobile layer overrides stale extracted copies.
+        [sources addObject:port];
+
         [fm removeItemAtPath:generated error:nil];
         NSError* directoryError = nil;
         if (![fm createDirectoryAtPath:generated withIntermediateDirectories:YES attributes:nil error:&directoryError])
@@ -356,6 +360,29 @@ NSString* prepare_resource_root(NSString* data)
         if (![fm fileExistsAtPath:merged isDirectory:&mergedIsDirectory] || !mergedIsDirectory)
             fatal_error_and_exit(@"Mobile resources / Мобильные ресурсы",
                 @"Не удалось смонтировать папку gamedata. Переустановите IPA.\n\nThe merged gamedata directory could not be mounted. Reinstall the IPA.");
+
+        // Fail here with a useful message instead of crashing later in SelectRenderer.
+        // Vulkan uses GLSL from shaders/gl and shaders/gl_r1 on iOS.
+        for (NSString* shaderFolder in @[@"gl", @"gl_r1"])
+        {
+            NSString* shaderPath = [[merged stringByAppendingPathComponent:@"shaders"]
+                stringByAppendingPathComponent:shaderFolder];
+            BOOL shaderIsDirectory = NO;
+            BOOL hasShaderSource = NO;
+            for (NSString* name in [fm contentsOfDirectoryAtPath:shaderPath error:nil])
+            {
+                if ([name hasSuffix:@".vs"] || [name hasSuffix:@".ps"])
+                {
+                    hasShaderSource = YES;
+                    break;
+                }
+            }
+            if (![fm fileExistsAtPath:shaderPath isDirectory:&shaderIsDirectory] ||
+                !shaderIsDirectory || !hasShaderSource)
+                fatal_error_and_exit(@"Mobile shaders / Мобильные шейдеры",
+                    [NSString stringWithFormat:@"Не найдены исходники шейдеров %@. Переустановите IPA.\\n\\nRequired shader sources are missing from PortData: %@. Reinstall the IPA.",
+                        shaderFolder, shaderFolder]);
+        }
     }
     // Резервное копирование iCloud здесь ни к чему: всё восстановимо из бандла.
     NSURL* url = [NSURL fileURLWithPath:support isDirectory:YES];
