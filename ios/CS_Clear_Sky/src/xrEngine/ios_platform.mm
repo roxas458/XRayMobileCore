@@ -990,7 +990,7 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         NSLog(@"OpenXRay GameData preflight: game=%@ bundleID=%@ appName=%@", gameCode, bundleID, appName);
 
         NSArray<NSString*>* requiredFiles = nil;
-        BOOL requireClearSkyPatch03 = NO;
+        BOOL requireClearSkyPatch10 = NO;
         BOOL requireLocalization = ![gameCode isEqualToString:@"soc"];
         BOOL requireSocArchiveSet = NO;
         if ([gameCode isEqualToString:@"cop"])
@@ -1002,13 +1002,13 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
         }
         else if ([gameCode isEqualToString:@"cs"])
         {
-            // Clear Sky 1.5.10.
+            // Clear Sky 1.5.10. GOG ships the final xpatch_10 archive as its
+            // distribution marker; earlier Steam/retail patch archives are not
+            // required to be present as separate files in every package.
             requiredFiles = @[@"fsgame.ltx", @"resources/configs.db",
                 @"resources/resources.db0", @"resources/resources.db1", @"resources/resources.db2",
-                @"levels/levels.db0", @"levels/levels.db1", @"levels/levels.db2",
-                @"patches/xpatch_04.db", @"patches/xpatch_05.db", @"patches/xpatch_07.db",
-                @"patches/xpatch_08.db", @"patches/xpatch_10.db"];
-            requireClearSkyPatch03 = YES; // Steam suffix varies between distribution editions.
+                @"levels/levels.db0", @"levels/levels.db1", @"levels/levels.db2"];
+            requireClearSkyPatch10 = YES;
         }
         else if ([gameCode isEqualToString:@"soc"])
         {
@@ -1052,22 +1052,24 @@ extern "C" void xr_ios_prepare(char* args, size_t args_size)
                     [result addObject:[NSString stringWithFormat:@"gamedata.db0–db9 (at least 9 archives; found %lu)",
                         (unsigned long)numberedArchives]];
             }
-            if (requireClearSkyPatch03)
+            if (requireClearSkyPatch10)
             {
-                BOOL foundPatch03 = NO;
+                BOOL foundPatch10 = NO;
                 NSString* patchFolder = [folder stringByAppendingPathComponent:@"patches"];
-                for (NSString* name in [fm contentsOfDirectoryAtPath:patchFolder error:nil])
+                NSArray<NSString*>* patchEntries = [fm contentsOfDirectoryAtPath:patchFolder error:nil] ?: @[];
+                for (NSString* name in patchEntries)
                 {
                     NSString* lower = name.lowercaseString;
-                    if ([lower hasPrefix:@"xpatch_03"] && [lower hasSuffix:@".db"] &&
+                    if ([lower hasPrefix:@"xpatch_10"] && [lower hasSuffix:@".db"] &&
                         isUsableFile([patchFolder stringByAppendingPathComponent:name]))
                     {
-                        foundPatch03 = YES;
+                        foundPatch10 = YES;
                         break;
                     }
                 }
-                if (!foundPatch03)
-                    [result addObject:@"patches/xpatch_03*.db"];
+                NSLog(@"OpenXRay Clear Sky patches: %@", patchEntries);
+                if (!foundPatch10)
+                    [result addObject:@"patches/xpatch_10*.db (final 1.5.10 archive)"];
             }
             // Localization is installed separately in some Steam/retail editions.
             BOOL hasLocalization = NO;

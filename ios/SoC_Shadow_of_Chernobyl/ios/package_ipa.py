@@ -161,12 +161,12 @@ def validate_game_data(game, root):
             'levels/levels.db0', 'levels/levels.db1', 'patches/xpatch_02.db',
         ]
     elif game == 'cs':
+        # GOG's 1.5.10 package uses the final xpatch_10 archive; earlier
+        # incremental Steam/retail archives are not separate mandatory files.
         required = [
             'fsgame.ltx', 'resources/configs.db',
             'resources/resources.db0', 'resources/resources.db1', 'resources/resources.db2',
             'levels/levels.db0', 'levels/levels.db1', 'levels/levels.db2',
-            'patches/xpatch_04.db', 'patches/xpatch_05.db', 'patches/xpatch_07.db',
-            'patches/xpatch_08.db', 'patches/xpatch_10.db',
         ]
     else:
         required = ['fsgame.ltx']
@@ -189,16 +189,16 @@ def validate_game_data(game, root):
 
     if game == 'cs':
         patches = os.path.join(root, 'patches')
-        has_patch03 = False
+        has_patch10 = False
         if os.path.isdir(patches):
-            has_patch03 = any(
-                name.lower().startswith('xpatch_03') and name.lower().endswith('.db')
+            has_patch10 = any(
+                name.lower().startswith('xpatch_10') and name.lower().endswith('.db')
                 and os.path.isfile(os.path.join(patches, name))
                 and os.path.getsize(os.path.join(patches, name)) > 0
                 for name in os.listdir(patches)
             )
-        if not has_patch03:
-            missing.append('patches/xpatch_03*.db')
+        if not has_patch10:
+            missing.append('patches/xpatch_10*.db (final 1.5.10 archive)')
 
     if game in ('cop', 'cs'):
         localization = os.path.join(root, 'localization')

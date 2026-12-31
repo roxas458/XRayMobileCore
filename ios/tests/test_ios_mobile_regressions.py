@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """iOS regressions for game identity, archive packaging, and generated touch assets."""
+import importlib.util
 import os
 import random
 import shutil
@@ -68,6 +69,41 @@ class IOSMobileRegressionTests(unittest.TestCase):
         self.assertIn("[sources addObject:port];", source)
         self.assertLess(source.index("[sources addObject:port];"), source.index("for (NSString* source in sources)"))
         self.assertIn("hasShaderSource", source)
+
+    def test_clear_sky_gog_1510_archive_layout(self):
+        cs_platform = (REPO / "ios/CS_Clear_Sky/src/xrEngine/ios_platform.mm").read_text(encoding="utf-8")
+        self.assertIn("requireClearSkyPatch10", cs_platform)
+        self.assertIn('hasPrefix:@"xpatch_10"', cs_platform)
+        self.assertNotIn('@"patches/xpatch_04.db"', cs_platform)
+        self.assertNotIn('@"patches/xpatch_05.db"', cs_platform)
+        self.assertNotIn('@"patches/xpatch_07.db"', cs_platform)
+        self.assertNotIn('@"patches/xpatch_08.db"', cs_platform)
+
+        package_path = REPO / "ios/CS_Clear_Sky/ios/package_ipa.py"
+        spec = importlib.util.spec_from_file_location("cs_package_ipa", package_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            required = [
+                "fsgame.ltx", "resources/configs.db",
+                "resources/resources.db0", "resources/resources.db1", "resources/resources.db2",
+                "levels/levels.db0", "levels/levels.db1", "levels/levels.db2",
+                "patches/xpatch_10.db", "localization/russian.db",
+            ]
+            for relative in required:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            # This mirrors the classic GOG 1.5.10 archive layout: xpatch_10.db
+            # is present without Steam's separate intermediate patch archives.
+            module.validate_game_data("cs", root)
+
+            (root / "patches/xpatch_10.db").unlink()
+            with self.assertRaises(SystemExit) as error:
+                module.validate_game_data("cs", root)
+            self.assertIn("xpatch_10", str(error.exception))
 
     def test_alpha_blending_never_overflows_bgra8(self):
         rng = random.Random(20261231)
