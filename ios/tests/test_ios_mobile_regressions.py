@@ -132,14 +132,7 @@ class IOSMobileRegressionTests(unittest.TestCase):
                             module.validate_game_data(game, root)
 
             for storefront, patch_archives in layouts.items():
-                with self.subTest(package=package_path.parent.parent.name, storefront=storefront):
-                "package_ipa_storefront_test_%d" % index, package_path
-            )
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-
-            for storefront, patch_archives in layouts.items():
-                with self.subTest(package=package_path.parent.parent.name, storefront=storefront):
+                with self.subTest(package=package_path.parent.parent.name, storefront=storefront, game="cs"):
                     with tempfile.TemporaryDirectory() as temp:
                         root = Path(temp)
                         required = [
@@ -150,9 +143,9 @@ class IOSMobileRegressionTests(unittest.TestCase):
                         ]
                         required.extend("patches/" + name for name in patch_archives)
                         for relative in required:
-                            path = root / relative
-                            path.parent.mkdir(parents=True, exist_ok=True)
-                            path.write_bytes(b"fixture")
+                            fixture = root / relative
+                            fixture.parent.mkdir(parents=True, exist_ok=True)
+                            fixture.write_bytes(b"fixture")
 
                         module.validate_game_data("cs", root)
 
